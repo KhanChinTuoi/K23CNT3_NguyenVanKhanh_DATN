@@ -1,0 +1,232 @@
+@startuml
+!define Table(name,desc) class name as "desc" << (T,#FFAAAA) >>
+!define primary_key(x) <b>PK: x</b>
+!define foreign_key(x) <i>FK: x</i>
+!define unique_key(x) <u>UQ: x</u>
+
+skinparam linetype ortho
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam defaultFontName "Segoe UI", Arial, sans-serif
+skinparam defaultFontSize 11
+
+entity "roles" as roles {
+    * id : INT <<PK>>
+    --
+    * code : VARCHAR(50) <<UQ>>
+    * name : VARCHAR(100)
+    description : TEXT
+    created_at : TIMESTAMPTZ
+}
+
+entity "users" as users {
+    * id : UUID <<PK>>
+    --
+    * email : VARCHAR(255) <<UQ>>
+    * password_hash : VARCHAR(255)
+    * full_name : VARCHAR(150)
+    phone_number : VARCHAR(20)
+    * status : VARCHAR(30)
+    created_at : TIMESTAMPTZ
+    updated_at : TIMESTAMPTZ
+}
+
+entity "user_roles" as user_roles {
+    * user_id : UUID <<PK, FK>>
+    * role_id : INT <<PK, FK>>
+    --
+    assigned_at : TIMESTAMPTZ
+}
+
+entity "vehicles" as vehicles {
+    * id : UUID <<PK>>
+    --
+    * user_id : UUID <<FK>>
+    * plate_number : VARCHAR(30)
+    * plate_normalized : VARCHAR(30) <<UQ>>
+    * type : VARCHAR(50)
+    brand_model : VARCHAR(100)
+    color : VARCHAR(50)
+    created_at : TIMESTAMPTZ
+}
+
+entity "parking_lots" as parking_lots {
+    * id : UUID <<PK>>
+    --
+    * name : VARCHAR(150)
+    * address : TEXT
+    description : TEXT
+    * total_capacity : INT
+    * status : VARCHAR(30)
+    created_at : TIMESTAMPTZ
+}
+
+entity "parking_floors" as parking_floors {
+    * id : UUID <<PK>>
+    --
+    * parking_lot_id : UUID <<FK>>
+    * name : VARCHAR(100)
+    * floor_number : INT
+    status : VARCHAR(30)
+    created_at : TIMESTAMPTZ
+}
+
+entity "parking_zones" as parking_zones {
+    * id : UUID <<PK>>
+    --
+    * floor_id : UUID <<FK>>
+    * name : VARCHAR(100)
+    description : TEXT
+    created_at : TIMESTAMPTZ
+}
+
+entity "parking_slots" as parking_slots {
+    * id : UUID <<PK>>
+    --
+    * zone_id : UUID <<FK>>
+    * code : VARCHAR(50)
+    * vehicle_type : VARCHAR(50)
+    * status : VARCHAR(30)
+    created_at : TIMESTAMPTZ
+    updated_at : TIMESTAMPTZ
+}
+
+entity "pricing_rules" as pricing_rules {
+    * id : UUID <<PK>>
+    --
+    * parking_lot_id : UUID <<FK>>
+    * name : VARCHAR(150)
+    * vehicle_type : VARCHAR(50)
+    * calculation_type : VARCHAR(30)
+    * rate : NUMERIC(12,2)
+    * block_minutes : INT
+    * grace_period_minutes : INT
+    * min_fee : NUMERIC(12,2)
+    max_fee_per_day : NUMERIC(12,2)
+    * effective_from : TIMESTAMPTZ
+    effective_to : TIMESTAMPTZ
+    * is_active : BOOLEAN
+}
+
+entity "reservations" as reservations {
+    * id : UUID <<PK>>
+    --
+    * reservation_code : VARCHAR(32) <<UQ>>
+    * user_id : UUID <<FK>>
+    * vehicle_id : UUID <<FK>>
+    * slot_id : UUID <<FK>>
+    * start_at : TIMESTAMPTZ
+    * end_at : TIMESTAMPTZ
+    check_in_deadline : TIMESTAMPTZ
+    * status : VARCHAR(30)
+    created_at : TIMESTAMPTZ
+}
+
+entity "parking_sessions" as parking_sessions {
+    * id : UUID <<PK>>
+    --
+    * session_code : VARCHAR(32) <<UQ>>
+    * vehicle_id : UUID <<FK>>
+    * slot_id : UUID <<FK>>
+    reservation_id : UUID <<FK, UQ>>
+    * entry_at : TIMESTAMPTZ
+    exit_at : TIMESTAMPTZ
+    entry_plate_photo_url : TEXT
+    exit_plate_photo_url : TEXT
+    * status : VARCHAR(30)
+    notes : TEXT
+}
+
+entity "invoices" as invoices {
+    * id : UUID <<PK>>
+    --
+    * invoice_code : VARCHAR(32) <<UQ>>
+    * session_id : UUID <<FK, UQ>>
+    pricing_rule_id : UUID <<FK>>
+    * pricing_snapshot : JSONB
+    * duration_minutes : INT
+    * subtotal : NUMERIC(12,2)
+    * discount : NUMERIC(12,2)
+    * total_amount : NUMERIC(12,2)
+    * status : VARCHAR(30)
+    issued_at : TIMESTAMPTZ
+    paid_at : TIMESTAMPTZ
+}
+
+entity "payments" as payments {
+    * id : UUID <<PK>>
+    --
+    * invoice_id : UUID <<FK>>
+    * transaction_ref : VARCHAR(100) <<UQ>>
+    * amount : NUMERIC(12,2)
+    * payment_method : VARCHAR(50)
+    * status : VARCHAR(30)
+    provider_response : JSONB
+    created_at : TIMESTAMPTZ
+}
+
+entity "devices" as devices {
+    * id : UUID <<PK>>
+    --
+    * parking_lot_id : UUID <<FK>>
+    slot_id : UUID <<FK>>
+    * name : VARCHAR(100)
+    * device_type : VARCHAR(50)
+    * status : VARCHAR(30)
+    ip_address : VARCHAR(50)
+    last_heartbeat_at : TIMESTAMPTZ
+}
+
+entity "sensor_events" as sensor_events {
+    * id : BIGINT <<PK>>
+    --
+    * device_id : UUID <<FK>>
+    slot_id : UUID <<FK>>
+    * event_type : VARCHAR(50)
+    payload : JSONB
+    created_at : TIMESTAMPTZ
+}
+
+entity "audit_logs" as audit_logs {
+    * id : BIGINT <<PK>>
+    --
+    actor_id : UUID <<FK>>
+    * action : VARCHAR(100)
+    * entity_type : VARCHAR(50)
+    entity_id : VARCHAR(100)
+    old_values : JSONB
+    new_values : JSONB
+    reason : TEXT
+    ip_address : VARCHAR(50)
+    created_at : TIMESTAMPTZ
+}
+
+' Relationships
+users ||--o{ user_roles
+roles ||--o{ user_roles
+users ||--o{ vehicles
+users ||--o{ reservations
+users ||--o{ audit_logs
+
+parking_lots ||--o{ parking_floors
+parking_floors ||--o{ parking_zones
+parking_zones ||--o{ parking_slots
+parking_lots ||--o{ pricing_rules
+parking_lots ||--o{ devices
+
+vehicles ||--o{ reservations
+parking_slots ||--o{ reservations
+
+vehicles ||--o{ parking_sessions
+parking_slots ||--o{ parking_sessions
+reservations |o--o| parking_sessions
+
+parking_sessions ||--|| invoices
+pricing_rules |o--o{ invoices
+invoices ||--o{ payments
+
+devices ||--o{ sensor_events
+parking_slots |o--o{ devices
+
+@enduml

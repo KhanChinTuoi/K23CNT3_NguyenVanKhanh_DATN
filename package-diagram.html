@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Biểu Đồ Gói (Package Diagram) - Hệ Thống Bãi Đỗ Xe Thông Minh</title>
+  <!-- Mermaid.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <!-- Tailwind CSS CDN for styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SVG Pan Zoom -->
+  <script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>
+  <style>
+    body {
+      background-color: #0f172a;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    #diagram-container {
+      width: 100%;
+      height: 78vh;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      background: #1e293b;
+      overflow: hidden;
+      position: relative;
+    }
+    .mermaid svg {
+      width: 100% !important;
+      height: 100% !important;
+      max-width: none !important;
+    }
+  </style>
+</head>
+<body class="p-4 sm:p-6 min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-700">
+    <div>
+      <span class="inline-block px-2.5 py-1 text-xs font-semibold bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-md mb-1.5">
+        Đồ án Tốt nghiệp • UML Package Diagram
+      </span>
+      <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">
+        Biểu Đồ Gói Kiến Trúc Hệ Thống (Smart Parking System)
+      </h1>
+      <p class="text-xs sm:text-sm text-slate-400 mt-1">
+        Mô hình 3 tầng: Frontend SPA (React) ➔ RESTful API Backend (FastAPI) ➔ Cơ sở dữ liệu (PostgreSQL 16)
+      </p>
+    </div>
+
+    <!-- Actions -->
+    <div class="flex items-center space-x-2">
+      <button onclick="resetZoom()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-xs font-medium rounded-lg transition border border-slate-600">
+        🔍 Căn vừa màn hình
+      </button>
+      <button onclick="zoomIn()" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 text-xs font-bold rounded-lg transition border border-slate-600">
+        ➕ Phóng to
+      </button>
+      <button onclick="zoomOut()" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 text-xs font-bold rounded-lg transition border border-slate-600">
+        ➖ Thu nhỏ
+      </button>
+      <a href="https://mermaid.live" target="_blank" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition shadow">
+        Mở Mermaid Live
+      </a>
+    </div>
+  </header>
+
+  <!-- Interactive Viewer Container -->
+  <div id="diagram-container">
+    <div id="mermaid-content" class="mermaid h-full w-full flex items-center justify-center">
+flowchart TD
+    %% TẦNG FRONTEND
+    subgraph PKG_FRONTEND["Package: Frontend (React + TypeScript + Vite)"]
+        direction TB
+        subgraph PKG_UI_CUST["pkg: components/customer"]
+            CUST_VIEWS["CustomerPortal\n- CustomerHomeView\n- CustomerBookingView\n- CustomerVehiclesView\n- CustomerReservationsView\n- CustomerInvoicesView\n- CustomerPricingView"]
+        end
+
+        subgraph PKG_UI_ADMIN["pkg: components/admin"]
+            ADMIN_VIEWS["AdminPortal & StaffConsole\n- DashboardView (KPI 8 chỉ số)\n- StaffGateConsole (Check-in/out QR)\n- ParkingSlotsView & LotsView\n- ReservationsView & SessionsView\n- PaymentsView & PricingRulesView\n- ReportsView & AuditLogsView"]
+        end
+
+        subgraph PKG_UI_AUTH["pkg: components/auth"]
+            AUTH_VIEWS["AuthModule\n- LoginForm\n- RoleBasedRouteGuard"]
+        end
+
+        subgraph PKG_FE_CLIENT["pkg: api"]
+            API_CLIENT["ApiClient\n- HTTP Axios/Fetch Handler\n- JWT Token Interceptor\n- Offline Mock Fallback Engine"]
+        end
+
+        subgraph PKG_FE_TYPES["pkg: types"]
+            FE_TYPES["TypeScript Domain Types\n- User, Role, Vehicle, Slot\n- Reservation, Session, Invoice"]
+        end
+
+        PKG_UI_CUST -.->|"<<use>>"| API_CLIENT
+        PKG_UI_ADMIN -.->|"<<use>>"| API_CLIENT
+        PKG_UI_AUTH -.->|"<<use>>"| API_CLIENT
+        PKG_UI_CUST -.->|"<<import>>"| PKG_FE_TYPES
+        PKG_UI_ADMIN -.->|"<<import>>"| PKG_FE_TYPES
+        API_CLIENT -.->|"<<import>>"| PKG_FE_TYPES
+    end
+
+    %% GIAO TIẾP HTTP REST API
+    PKG_FE_CLIENT ==>|"REST API (JSON / Bearer JWT)"| PKG_ENDPOINTS
+
+    %% TẦNG BACKEND FASTAPI
+    subgraph PKG_BACKEND["Package: Backend (FastAPI Application)"]
+        direction TB
+        
+        subgraph PKG_ENDPOINTS["pkg: app.api.v1.endpoints"]
+            EP_AUTH["auth.py (Login, Token Issue)"]
+            EP_PARKING["parking.py (Lots, Floors, Zones, Slots)"]
+            EP_RES["reservations.py (GiST Booking, Cancel)"]
+            EP_SESS["sessions.py (Check-in, Check-out, Barrier)"]
+            EP_VEH["vehicles.py (Vehicle CRUD, Plate Normalize)"]
+            EP_REP["reports.py (KPI Metrics, Revenue Analytics)"]
+            EP_HLT["health.py (Postgres & API Status)"]
+        end
+
+        subgraph PKG_CORE["pkg: app.core"]
+            CORE_SEC["security.py (JWT Encode/Decode, Hash, RBAC)"]
+            CORE_CFG["config.py (Env Settings, CORS, DB URL)"]
+        end
+
+        subgraph PKG_SCHEMAS["pkg: app.schemas (Pydantic DTOs)"]
+            SCH_USER["user.py (UserCreate, UserResponse)"]
+            SCH_PARK["parking.py (SlotFilter, SlotStatusUpdate)"]
+            SCH_RES["reservation.py (BookingCreate, GiSTCheck)"]
+            SCH_SESS["session.py (CheckInRequest, CheckOutResponse)"]
+            SCH_COMM["common.py & vehicle.py"]
+        end
+
+        subgraph PKG_MODELS["pkg: app.models (SQLAlchemy ORM)"]
+            ORM_ENTITIES["models.py\n- User, Role, UserRole\n- ParkingLot, Floor, Zone, Slot\n- Vehicle, Reservation\n- ParkingSession, Invoice\n- PricingRule, AuditLog"]
+        end
+
+        subgraph PKG_DB["pkg: app.db"]
+            DB_SESSION["database.py (Engine, SessionLocal, get_db)"]
+            DB_SCRIPTS["schema.sql & seed_data.sql"]
+        end
+
+        PKG_ENDPOINTS -.->|"<<verify permissions>>"| PKG_CORE
+        PKG_ENDPOINTS -.->|"<<validate DTO>>"| PKG_SCHEMAS
+        PKG_ENDPOINTS -.->|"<<query / persist>>"| PKG_MODELS
+        PKG_ENDPOINTS -.->|"<<inject session>>"| DB_SESSION
+        PKG_MODELS -.->|"<<bind session>>"| DB_SESSION
+    end
+
+    %% TẦNG DATABASE POSTGRESQL
+    subgraph PKG_DATABASE["Package: Database (PostgreSQL 16)"]
+        direction TB
+        DB_TABLES_AUTH["Schema: Identity & RBAC\n- users, roles, user_roles"]
+        DB_TABLES_INFRA["Schema: Infrastructure\n- parking_lots, parking_floors\n- parking_zones, parking_slots"]
+        DB_TABLES_OPS["Schema: Operations & Temporal Engine\n- vehicles, reservations (GiST tstzrange)\n- parking_sessions, barrier_events"]
+        DB_TABLES_BILLING["Schema: Billing & Auditing\n- invoices (Immutable Snapshots)\n- pricing_rules, audit_logs"]
+    end
+
+    DB_SESSION ==>|"SQLAlchemy Core / psycopg2 (Connection Pool)"| PKG_DATABASE
+    </div>
+  </div>
+
+  <footer class="mt-3 text-xs text-slate-400 flex items-center justify-between">
+    <span>💡 Dùng chuột kéo để di chuyển (Pan), lăn chuột hoặc ấn các nút ở trên để phóng to/thu nhỏ (Zoom).</span>
+    <span>Hệ thống Quản lý Bãi đỗ xe Thông minh</span>
+  </footer>
+
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'dark',
+      securityLevel: 'loose',
+      flowchart: {
+        useMaxWidth: false,
+        htmlLabels: true,
+        curve: 'basis'
+      }
+    });
+
+    let panZoomInstance = null;
+
+    window.addEventListener('load', () => {
+      setTimeout(() => {
+        const svgElement = document.querySelector('#mermaid-content svg');
+        if (svgElement) {
+          panZoomInstance = svgPanZoom(svgElement, {
+            zoomEnabled: true,
+            controlIconsEnabled: false,
+            fit: true,
+            center: true,
+            minZoom: 0.2,
+            maxZoom: 10
+          });
+        }
+      }, 800);
+    });
+
+    function resetZoom() {
+      if (panZoomInstance) {
+        panZoomInstance.resetZoom();
+        panZoomInstance.fit();
+        panZoomInstance.center();
+      }
+    }
+
+    function zoomIn() {
+      if (panZoomInstance) panZoomInstance.zoomIn();
+    }
+
+    function zoomOut() {
+      if (panZoomInstance) panZoomInstance.zoomOut();
+    }
+  </script>
+</body>
+</html>
