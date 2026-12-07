@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CalendarClock, Search, CheckCircle2, XCircle, Clock, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { Search, ShieldCheck } from 'lucide-react';
 import { Reservation } from '../../types';
 
 interface ReservationsViewProps {
@@ -56,7 +56,6 @@ export const ReservationsView: React.FC<ReservationsViewProps> = ({
             className="px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
           >
             <option value="ALL">Tất cả trạng thái</option>
-            <option value="PENDING">Đang chờ duyệt (PENDING)</option>
             <option value="CONFIRMED">Đã xác nhận (CONFIRMED)</option>
             <option value="CHECKED_IN">Đã Check-in</option>
             <option value="CANCELLED">Đã hủy</option>
@@ -130,9 +129,7 @@ export const ReservationsView: React.FC<ReservationsViewProps> = ({
                     <td className="py-3 px-4">
                       <span
                         className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                          res.status === 'PENDING'
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : res.status === 'CONFIRMED'
+                          res.status === 'CONFIRMED'
                             ? 'bg-sky-50 text-sky-800 border-sky-200'
                             : res.status === 'CHECKED_IN'
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -141,9 +138,7 @@ export const ReservationsView: React.FC<ReservationsViewProps> = ({
                             : 'bg-slate-100 text-slate-600 border-slate-200'
                         }`}
                       >
-                        {res.status === 'PENDING'
-                          ? 'Chờ duyệt'
-                          : res.status === 'CONFIRMED'
+                        {res.status === 'CONFIRMED'
                           ? 'Đã xác nhận'
                           : res.status === 'CHECKED_IN'
                           ? 'Đã vào bãi'
@@ -153,7 +148,7 @@ export const ReservationsView: React.FC<ReservationsViewProps> = ({
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {res.status === 'PENDING' || res.status === 'CONFIRMED' ? (
+                      {res.status === 'CONFIRMED' ? (
                         <button
                           onClick={() => onCancelReservation(res.id)}
                           className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 rounded transition cursor-pointer"

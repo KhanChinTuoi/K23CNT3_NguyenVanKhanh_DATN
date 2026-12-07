@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.auth import require_roles
+from app.api.v1.endpoints.reservations import expire_stale_reservations
 from app.db.database import get_db
 from app.models.models import AuditLog, Invoice, ParkingSession, ParkingSlot, User
 
@@ -16,6 +17,8 @@ router = APIRouter()
 @router.get("/reports/dashboard")
 def dashboard(db: Session = Depends(get_db), _admin: User = Depends(require_roles("ADMIN"))):
     """Current operational KPIs and today's totals, computed from persisted records."""
+    # Đồng bộ trạng thái đặt chỗ quá hạn trước khi thống kê ô trống/đang đỗ.
+    expire_stale_reservations(db)
     now = datetime.now(timezone.utc)
     start = datetime.combine(now.date(), time.min, tzinfo=timezone.utc)
     end = start + timedelta(days=1)

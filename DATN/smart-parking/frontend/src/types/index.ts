@@ -13,6 +13,7 @@ export interface User {
   status: 'ACTIVE' | 'INACTIVE' | 'LOCKED';
   roles: Role[];
   created_at: string;
+  last_login_at?: string;
 }
 
 export interface AuthToken {
@@ -59,11 +60,10 @@ export interface ParkingZone {
 
 // Trạng thái ô đỗ:
 // - AVAILABLE: Trống, có thể nhận xe / đặt chỗ
-// - PENDING: Đang xác nhận — khách vừa đặt trước, chờ nhân viên duyệt mã đặt chỗ
-// - CONFIRMED: Đã xác nhận — mã đặt chỗ đã được duyệt tại quầy, giữ ô cho xe
+// - RESERVED: Đã được giữ chỗ cho một lượt đặt trước (tự động có hiệu lực)
 // - OCCUPIED: Đã có xe — xe đã check-in vào ô
 // - MAINTENANCE: Đang bảo trì
-export type SlotStatus = 'AVAILABLE' | 'OCCUPIED' | 'PENDING' | 'CONFIRMED' | 'MAINTENANCE';
+export type SlotStatus = 'AVAILABLE' | 'OCCUPIED' | 'RESERVED' | 'MAINTENANCE';
 
 export interface ParkingSlot {
   id: string;
@@ -93,9 +93,7 @@ export interface Vehicle {
 export interface Reservation {
   id: string;
   reservation_code: string;
-  // QR xác nhận đặt chỗ (xuất trình tại quầy để nhân viên duyệt: ô PENDING → CONFIRMED)
-  confirm_code?: string;
-  // QR vào cổng (quét tại barrier vào, chỉ hợp lệ khi đặt chỗ ĐÃ được duyệt: ô CONFIRMED → OCCUPIED)
+  // Mã QR vào cổng (quét tại barrier vào để check-in: ô RESERVED → OCCUPIED)
   entry_code?: string;
   user_id: string;
   vehicle_id: string;
@@ -103,7 +101,8 @@ export interface Reservation {
   start_at: string;
   end_at: string;
   check_in_deadline?: string;
-  status: 'PENDING' | 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED' | 'EXPIRED';
+  // Vòng đời: CONFIRMED (tự động có hiệu lực ngay khi đặt) → CHECKED_IN → CANCELLED / EXPIRED
+  status: 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED' | 'EXPIRED';
   cancellation_reason?: string;
   user_name?: string;
   plate_number?: string;
@@ -129,10 +128,9 @@ export interface ParkingSession {
 
 // Trạng thái sống của xe theo dòng đặt chỗ/phiên gửi:
 // - IDLE: Chưa có hoạt động
-// - PENDING: Đang xác nhận đặt chỗ (chờ nhân viên duyệt mã)
-// - CONFIRMED: Đã xác nhận giữ chỗ (đã duyệt tại quầy, chưa vào bãi)
-// - PARKED: Đã giữ chỗ / đang gửi xe trong bãi
-export type VehicleLiveStatus = 'IDLE' | 'PENDING' | 'CONFIRMED' | 'PARKED';
+// - CONFIRMED: Đã có lượt đặt chỗ giữ ô (chưa vào bãi)
+// - PARKED: Đang gửi xe trong bãi
+export type VehicleLiveStatus = 'IDLE' | 'CONFIRMED' | 'PARKED';
 
 export interface VehicleStateInfo {
   status: VehicleLiveStatus;
@@ -142,10 +140,9 @@ export interface VehicleStateInfo {
 }
 
 // Phân loại mã QR theo từng bước nghiệp vụ:
-// - CONFIRM: QR xác nhận đặt chỗ (xuất trình tại quầy để duyệt)
-// - ENTRY: QR vào cổng (quét tại barrier vào sau khi đã duyệt)
+// - ENTRY: QR vào cổng (quét tại barrier vào để check-in: ô RESERVED → OCCUPIED)
 // - EXIT: QR ra cổng (quét tại barrier ra khi xe đang gửi)
-export type QRKind = 'CONFIRM' | 'ENTRY' | 'EXIT';
+export type QRKind = 'ENTRY' | 'EXIT';
 
 export interface Invoice {
   id: string;
@@ -216,4 +213,15 @@ export interface SystemSettings {
   hotline: string;
   address: string;
   tax_code: string;
+}
+
+// Thông báo cá nhân hiển thị ở chuông của CustomerNavbar (sinh động từ sự kiện thật)
+export type NotificationKind = 'success' | 'info' | 'warning' | 'danger';
+
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  desc: string;
+  created_at: string;
 }

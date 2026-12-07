@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.db.database import get_db
 from app.models.models import ParkingLot, ParkingFloor, ParkingZone, ParkingSlot
-from app.schemas.parking import ParkingLotOut, ParkingSlotOut
+from app.schemas.parking import ParkingLotOut, ParkingSlotOut, ParkingFloorOut, ParkingZoneOut
 from app.api.v1.endpoints.auth import require_roles
 from app.models.models import User
+from app.api.v1.endpoints.reservations import expire_stale_reservations
 
 router = APIRouter()
 
@@ -38,10 +39,44 @@ class SlotStatusUpdate(BaseModel):
     status: str
 
 
+class LotUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=150)
+    address: Optional[str] = Field(default=None, min_length=1)
+    description: Optional[str] = None
+    status: Optional[str] = None
+
+
 @router.post("/parking-lots", status_code=status.HTTP_201_CREATED)
 def create_parking_lot(body: LotCreate, db: Session = Depends(get_db), _admin: User = Depends(require_roles("ADMIN"))):
     lot = ParkingLot(name=body.name.strip(), address=body.address.strip(), description=body.description)
     db.add(lot)
+    db.commit()
+    db.refresh(lot)
+    return lot
+
+
+@router.patch("/parking-lots/{lot_id}", response_model=ParkingLotOut)
+def update_parking_lot(
+    lot_id: uuid.UUID,
+    body: LotUpdate,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_roles("ADMIN")),
+):
+    """Cập nhật thông tin bãi xe và/hoặc đổi trạng thái hoạt động (ACTIVE / INACTIVE)."""
+    lot = db.query(ParkingLot).filter(ParkingLot.id == lot_id).with_for_update().first()
+    if not lot:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bãi xe.")
+    if body.name is not None:
+        lot.name = body.name.strip()
+    if body.address is not None:
+        lot.address = body.address.strip()
+    if body.description is not None:
+        lot.description = body.description
+    if body.status is not None:
+        new_status = body.status.strip().upper()
+        if new_status not in {"ACTIVE", "INACTIVE"}:
+            raise HTTPException(status_code=400, detail="Trạng thái bãi xe chỉ có thể là ACTIVE hoặc INACTIVE.")
+        lot.status = new_status
     db.commit()
     db.refresh(lot)
     return lot
@@ -133,6 +168,8 @@ def get_slots_by_lot(
     """
     Lấy sơ đồ và danh sách các ô đỗ xe thời gian thực của bãi xe.
     """
+    # Dọn các đặt chỗ quá hạn để ô đỗ RESERVED hết hiệu lực được mở lại AVAILABLE.
+    expire_stale_reservations(db)
     query = (
         db.query(ParkingSlot)
         .join(ParkingZone, ParkingSlot.zone_id == ParkingZone.id)
@@ -148,3 +185,29 @@ def get_slots_by_lot(
         query = query.filter(ParkingFloor.floor_number == floor_number)
 
     return query.order_by(ParkingSlot.code).all()
+
+
+@router.get("/parking-lots/{lot_id}/floors", response_model=List[ParkingFloorOut])
+def get_floors_by_lot(lot_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Lấy danh sách tầng của một bãi xe."""
+    if not db.query(ParkingLot).filter(ParkingLot.id == lot_id).first():
+        raise HTTPException(status_code=404, detail="Không tìm thấy bãi xe.")
+    return (
+        db.query(ParkingFloor)
+        .filter(ParkingFloor.parking_lot_id == lot_id)
+        .order_by(ParkingFloor.floor_number)
+        .all()
+    )
+
+
+@router.get("/floors/{floor_id}/zones", response_model=List[ParkingZoneOut])
+def get_zones_by_floor(floor_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Lấy danh sách khu vực (zone) của một tầng."""
+    if not db.query(ParkingFloor).filter(ParkingFloor.id == floor_id).first():
+        raise HTTPException(status_code=404, detail="Không tìm thấy tầng.")
+    return (
+        db.query(ParkingZone)
+        .filter(ParkingZone.floor_id == floor_id)
+        .order_by(ParkingZone.name)
+        .all()
+    )

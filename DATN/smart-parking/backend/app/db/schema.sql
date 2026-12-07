@@ -133,7 +133,7 @@ CREATE TABLE IF NOT EXISTS reservations (
     start_at TIMESTAMPTZ NOT NULL,
     end_at TIMESTAMPTZ NOT NULL,
     check_in_deadline TIMESTAMPTZ,
-    status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+    status VARCHAR(30) NOT NULL DEFAULT 'CONFIRMED',
     cancellation_reason TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS reservations (
     EXCLUDE USING gist (
         slot_id WITH =,
         tstzrange(start_at, end_at) WITH &&
-    ) WHERE (status IN ('PENDING', 'CONFIRMED'))
+    ) WHERE (status = 'CONFIRMED')
 );
 
 -- ==============================================================================
@@ -255,7 +255,25 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 
 -- ==============================================================================
--- 11. CÁC CHỈ MỤC TỐI ƯU HIỆU NĂNG TRUY VẤN (INDEXES)
+-- 11. PHÂN HỆ CẤU HÌNH HỆ THỐNG (tham số nghiệp vụ dùng chung)
+-- Quy ước: chỉ tồn tại duy nhất một bản ghi (id = 1).
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS system_settings (
+    id INT PRIMARY KEY DEFAULT 1,
+    max_reservation_lead_hours INT NOT NULL DEFAULT 24,
+    check_in_grace_period_minutes INT NOT NULL DEFAULT 15,
+    exit_grace_period_minutes INT NOT NULL DEFAULT 10,
+    company_name VARCHAR(200) NOT NULL DEFAULT 'Smart Parking',
+    hotline VARCHAR(50) NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    tax_code VARCHAR(50),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_system_settings_singleton CHECK (id = 1)
+);
+
+-- ==============================================================================
+-- 12. CÁC CHỈ MỤC TỐI ƯU HIỆU NĂNG TRUY VẤN (INDEXES)
 -- ==============================================================================
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Car, Search, Plus, Filter, X, ShieldAlert } from 'lucide-react';
+import { Search, Plus, X, ShieldAlert } from 'lucide-react';
 import { Vehicle, VehicleType, User } from '../../types';
 
 interface VehiclesViewProps {

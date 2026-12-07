@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CircleDollarSign, Plus, CheckCircle2, XCircle, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { PricingRule, VehicleType } from '../../types';
 
 interface PricingRulesViewProps {
@@ -20,10 +20,10 @@ export const PricingRulesView: React.FC<PricingRulesViewProps> = ({
   const [vehicleType, setVehicleType] = useState<VehicleType>('CAR_4_SEAT');
   const [calcType, setCalcType] = useState<'HOURLY' | 'BLOCK' | 'DAILY'>('HOURLY');
   const [rate, setRate] = useState(20000);
-  const [blockMinutes, setBlockMinutes] = useState(60);
+  const [blockMinutes] = useState(60);
   const [gracePeriod, setGracePeriod] = useState(15);
-  const [minFee, setMinFee] = useState(20000);
-  const [maxFeePerDay, setMaxFeePerDay] = useState(150000);
+  const [minFee] = useState(20000);
+  const [maxFeePerDay] = useState(150000);
 
   const formatVND = (amount: number) => {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);

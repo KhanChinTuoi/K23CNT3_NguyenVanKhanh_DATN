@@ -1,23 +1,52 @@
 import React, { useState } from 'react';
-import { BarChart3, Download, TrendingUp, Calendar, ArrowUpRight } from 'lucide-react';
-import { Invoice, ParkingSession, AdminDashboardMetrics } from '../../types';
+import { Download, ArrowUpRight } from 'lucide-react';
+import { Invoice, ParkingSession } from '../../types';
 
 interface ReportsViewProps {
   invoices: Invoice[];
   sessions: ParkingSession[];
-  metrics: AdminDashboardMetrics;
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
   invoices,
   sessions,
-  metrics,
 }) => {
   const [timeRange, setTimeRange] = useState<'today' | '7days' | 'month'>('today');
 
   const formatVND = (amount: number) => {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
   };
+
+  // Mốc thời gian bắt đầu của kỳ báo cáo được chọn
+  const now = new Date();
+  const rangeStart = (() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    if (timeRange === '7days') d.setDate(d.getDate() - 6);
+    else if (timeRange === 'month') d.setDate(1);
+    return d;
+  })();
+  const inRange = (iso?: string): boolean => {
+    if (!iso) return false;
+    const t = new Date(iso).getTime();
+    return t >= rangeStart.getTime() && t <= now.getTime();
+  };
+
+  // Doanh thu thực tế trong kỳ = tổng hóa đơn ĐÃ thanh toán phát sinh trong kỳ
+  const periodRevenue = invoices
+    .filter((i) => i.status === 'PAID' && inRange(i.paid_at || i.issued_at))
+    .reduce((sum, i) => sum + i.total_amount, 0);
+
+  // Lượt phục vụ thực tế trong kỳ = số phiên gửi xe có giờ vào trong kỳ
+  const periodSessions = sessions.filter((s) => inRange(s.entry_at)).length;
+  const daysInRange = timeRange === 'today' ? 1 : timeRange === '7days' ? 7 : now.getDate();
+  const avgSessionsPerDay = daysInRange > 0 ? Math.round(periodSessions / daysInRange) : 0;
+
+  // Tỷ lệ hoàn thành thanh toán = hóa đơn đã thu / tổng hóa đơn phát sinh trong kỳ
+  const periodInvoices = invoices.filter((i) => inRange(i.issued_at));
+  const paidCount = periodInvoices.filter((i) => i.status === 'PAID').length;
+  const paymentCompletionRate =
+    periodInvoices.length > 0 ? Math.round((paidCount / periodInvoices.length) * 1000) / 10 : 100;
 
   const handleExportCSV = () => {
     const headers = 'Mã Hóa Đơn,Mã Phiên,Biển Số,Thời Lượng (Phút),Tổng Tiền (VND),Trạng Thái,Phương Thức,Ngày Xuất\n';
@@ -37,15 +66,52 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     document.body.removeChild(link);
   };
 
-  // Peak hours sample distribution
-  const peakHours = [
-    { hour: '07:00 - 09:00', label: 'Sáng cao điểm vào', count: 42, percentage: 84 },
-    { hour: '09:00 - 11:30', label: 'Giờ làm việc', count: 18, percentage: 36 },
-    { hour: '11:30 - 13:30', label: 'Ăn trưa', count: 28, percentage: 56 },
-    { hour: '13:30 - 16:30', label: 'Chiều ổn định', count: 22, percentage: 44 },
-    { hour: '16:30 - 18:30', label: 'Tan tầm cao điểm ra', count: 48, percentage: 96 },
-    { hour: '18:30 - 22:00', label: 'Buổi tối', count: 15, percentage: 30 },
+  // Khung giờ cao điểm — tính thật từ giờ vào cổng của các phiên trong kỳ
+  const PEAK_BUCKETS = [
+    { hour: '07:00 - 09:00', label: 'Sáng cao điểm vào', fromMin: 7 * 60, toMin: 9 * 60 },
+    { hour: '09:00 - 11:30', label: 'Giờ làm việc', fromMin: 9 * 60, toMin: 11 * 60 + 30 },
+    { hour: '11:30 - 13:30', label: 'Ăn trưa', fromMin: 11 * 60 + 30, toMin: 13 * 60 + 30 },
+    { hour: '13:30 - 16:30', label: 'Chiều ổn định', fromMin: 13 * 60 + 30, toMin: 16 * 60 + 30 },
+    { hour: '16:30 - 18:30', label: 'Tan tầm cao điểm ra', fromMin: 16 * 60 + 30, toMin: 18 * 60 + 30 },
+    { hour: '18:30 - 22:00', label: 'Buổi tối', fromMin: 18 * 60 + 30, toMin: 22 * 60 },
   ];
+  const sessionsInRange = sessions.filter((s) => inRange(s.entry_at));
+  const peakHoursRaw = PEAK_BUCKETS.map((bucket) => {
+    const count = sessionsInRange.filter((s) => {
+      const t = new Date(s.entry_at);
+      const minutes = t.getHours() * 60 + t.getMinutes();
+      return minutes >= bucket.fromMin && minutes < bucket.toMin;
+    }).length;
+    return { ...bucket, count };
+  });
+  const maxPeak = Math.max(1, ...peakHoursRaw.map((p) => p.count));
+  const peakHours = peakHoursRaw.map((p) => ({
+    ...p,
+    percentage: Math.round((p.count / maxPeak) * 100),
+  }));
+
+  // Cơ cấu doanh thu theo loại phương tiện — nối hóa đơn với phiên để biết loại xe
+  const VEHICLE_LABELS: Record<string, string> = {
+    CAR_4_SEAT: 'Ô tô con 4-5 chỗ',
+    CAR_7_SEAT: 'Ô tô 7 chỗ & SUV',
+    MOTORBIKE: 'Xe máy & Xe máy điện',
+  };
+  const sessionById = new Map(sessions.map((s) => [s.id, s]));
+  const revenueByType: Record<string, number> = {};
+  invoices
+    .filter((i) => i.status === 'PAID' && inRange(i.paid_at || i.issued_at))
+    .forEach((i) => {
+      const vt = sessionById.get(i.session_id)?.vehicle_type || 'UNKNOWN';
+      revenueByType[vt] = (revenueByType[vt] || 0) + i.total_amount;
+    });
+  const totalRevenueByType = Object.values(revenueByType).reduce((a, b) => a + b, 0);
+  const vehicleBreakdown = (['CAR_4_SEAT', 'CAR_7_SEAT', 'MOTORBIKE'] as const).map((vt) => ({
+    type: vt,
+    label: VEHICLE_LABELS[vt],
+    revenue: revenueByType[vt] || 0,
+    percentage:
+      totalRevenueByType > 0 ? Math.round(((revenueByType[vt] || 0) / totalRevenueByType) * 1000) / 10 : 0,
+  }));
 
   return (
     <div className="space-y-6">
@@ -101,31 +167,31 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-1">
           <span className="text-xs font-semibold text-slate-500">Tổng doanh thu kỳ báo cáo:</span>
           <div className="text-2xl font-extrabold text-blue-800 tracking-tight font-mono">
-            {formatVND(metrics.today_revenue * (timeRange === '7days' ? 6.8 : timeRange === 'month' ? 28 : 1))}
+            {formatVND(periodRevenue)}
           </div>
           <p className="text-[11px] text-emerald-600 flex items-center space-x-1 pt-1">
             <ArrowUpRight className="w-3.5 h-3.5" />
-            <span>Tăng 12.5% so với cùng kỳ trước</span>
+            <span>{paidCount} hóa đơn đã thanh toán trong kỳ</span>
           </p>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-1">
           <span className="text-xs font-semibold text-slate-500">Tổng lượt phục vụ (Sessions):</span>
           <div className="text-2xl font-extrabold text-slate-900 tracking-tight font-mono">
-            {metrics.entries_today * (timeRange === '7days' ? 7 : timeRange === 'month' ? 30 : 1)} lượt
+            {periodSessions} lượt
           </div>
           <p className="text-[11px] text-slate-500 pt-1">
-            Trung bình: {Math.round(metrics.entries_today * 0.9)} lượt/ngày
+            Trung bình: {avgSessionsPerDay} lượt/ngày
           </p>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-1">
           <span className="text-xs font-semibold text-slate-500">Tỷ lệ hoàn thành thanh toán:</span>
           <div className="text-2xl font-extrabold text-emerald-700 tracking-tight font-mono">
-            98.2%
+            {paymentCompletionRate}%
           </div>
           <p className="text-[11px] text-slate-500 pt-1">
-            Mức thất thoát doanh thu: 0.00% (Khóa barrier tự động)
+            Đã thu {paidCount}/{periodInvoices.length} hóa đơn trong kỳ
           </p>
         </div>
       </div>
@@ -166,38 +232,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
 
           <div className="space-y-3.5 pt-4">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-slate-900 block">Ô tô con 4-5 chỗ</span>
-                <span className="text-[11px] text-slate-500">Đơn giá: 20,000 VND / giờ</span>
+            {vehicleBreakdown.map((item) => (
+              <div
+                key={item.type}
+                className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between"
+              >
+                <div>
+                  <span className="text-xs font-bold text-slate-900 block">{item.label}</span>
+                  <span className="text-[11px] text-slate-500">Doanh thu: {formatVND(item.revenue)}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-base font-extrabold text-blue-700 font-mono">{item.percentage}%</span>
+                  <span className="text-[10px] text-slate-400 block">Tổng tỷ trọng</span>
+                </div>
               </div>
-              <div className="text-right">
-                <span className="text-base font-extrabold text-blue-700 font-mono">68%</span>
-                <span className="text-[10px] text-slate-400 block">Tổng tỷ trọng</span>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-slate-900 block">Ô tô 7 chỗ & SUV</span>
-                <span className="text-[11px] text-slate-500">Đơn giá: 25,000 VND / giờ</span>
-              </div>
-              <div className="text-right">
-                <span className="text-base font-extrabold text-blue-800 font-mono">22%</span>
-                <span className="text-[10px] text-slate-400 block">Tổng tỷ trọng</span>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-slate-900 block">Xe máy & Xe máy điện</span>
-                <span className="text-[11px] text-slate-500">Đơn giá: 5,000 VND / giờ</span>
-              </div>
-              <div className="text-right">
-                <span className="text-base font-extrabold text-emerald-700 font-mono">10%</span>
-                <span className="text-[10px] text-slate-400 block">Tổng tỷ trọng</span>
-              </div>
-            </div>
+            ))}
+            {totalRevenueByType === 0 && (
+              <p className="text-xs text-slate-400 text-center py-4">Chưa có doanh thu trong kỳ báo cáo.</p>
+            )}
           </div>
         </div>
       </div>

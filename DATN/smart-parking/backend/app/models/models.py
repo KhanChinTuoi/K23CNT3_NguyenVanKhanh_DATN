@@ -233,7 +233,7 @@ class Reservation(Base):
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     check_in_deadline: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    status: Mapped[str] = mapped_column(String(30), default="PENDING", nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="CONFIRMED", nullable=False)
     cancellation_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -412,3 +412,24 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     user: Mapped[User] = relationship("User", back_populates="notifications")
+
+
+# ==============================================================================
+# 10. CẤU HÌNH HỆ THỐNG (THAM SỐ NGHIỆP VỤ)
+# ==============================================================================
+
+class SystemSettings(Base):
+    """Bảng tham số nghiệp vụ dùng chung, quy ước chỉ có duy nhất một bản ghi (id = 1)."""
+    __tablename__ = "system_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    max_reservation_lead_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
+    check_in_grace_period_minutes: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    exit_grace_period_minutes: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    company_name: Mapped[str] = mapped_column(String(200), default="Smart Parking", nullable=False)
+    hotline: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    address: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tax_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Grid3X3, Plus, Filter, Search, Car, AlertTriangle, CheckCircle2, Clock, X, Wrench, ShieldCheck } from 'lucide-react';
+import { Grid3X3, Plus, Search, CheckCircle2, X, Wrench } from 'lucide-react';
 import { ParkingSlot, ParkingZone, SlotStatus, VehicleType } from '../../types';
 
 interface ParkingSlotsViewProps {
@@ -83,8 +83,7 @@ export const ParkingSlotsView: React.FC<ParkingSlotsViewProps> = ({
               <option value="ALL">Tất cả trạng thái</option>
               <option value="AVAILABLE">Chỗ trống (AVAILABLE)</option>
               <option value="OCCUPIED">Có xe đỗ (OCCUPIED)</option>
-              <option value="PENDING">Chờ duyệt (PENDING)</option>
-              <option value="CONFIRMED">Đã xác nhận (CONFIRMED)</option>
+              <option value="RESERVED">Đã giữ chỗ (RESERVED)</option>
               <option value="MAINTENANCE">Bảo trì (MAINTENANCE)</option>
             </select>
 
@@ -130,14 +129,10 @@ export const ParkingSlotsView: React.FC<ParkingSlotsViewProps> = ({
             cardStyle = 'bg-rose-50/40 border-rose-300 hover:border-rose-500 hover:shadow-rose-100';
             badgeStyle = 'bg-rose-100 text-rose-800 border-rose-200';
             statusText = 'Có xe đỗ';
-          } else if (slot.status === 'PENDING') {
+          } else if (slot.status === 'RESERVED') {
             cardStyle = 'bg-amber-50/40 border-amber-300 hover:border-amber-500 hover:shadow-amber-100';
             badgeStyle = 'bg-amber-100 text-amber-800 border-amber-200';
-            statusText = 'Chờ duyệt';
-          } else if (slot.status === 'CONFIRMED') {
-            cardStyle = 'bg-sky-50/40 border-sky-300 hover:border-sky-500 hover:shadow-sky-100';
-            badgeStyle = 'bg-sky-100 text-sky-800 border-sky-200';
-            statusText = 'Đã xác nhận';
+            statusText = 'Đã giữ chỗ';
           } else {
             cardStyle = 'bg-slate-100 border-slate-300 hover:border-slate-400';
             badgeStyle = 'bg-slate-200 text-slate-700 border-slate-300';
@@ -217,13 +212,11 @@ export const ParkingSlotsView: React.FC<ParkingSlotsViewProps> = ({
                 <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                   selectedSlot.status === 'AVAILABLE' ? 'bg-emerald-100 text-emerald-800' :
                   selectedSlot.status === 'OCCUPIED' ? 'bg-rose-100 text-rose-800' :
-                  selectedSlot.status === 'PENDING' ? 'bg-amber-100 text-amber-800' :
-                  selectedSlot.status === 'CONFIRMED' ? 'bg-sky-100 text-sky-800' : 'bg-slate-200 text-slate-800'
+                  selectedSlot.status === 'RESERVED' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-800'
                 }`}>
                   {selectedSlot.status === 'AVAILABLE' ? 'Trống' :
                    selectedSlot.status === 'OCCUPIED' ? 'Có xe đỗ' :
-                   selectedSlot.status === 'PENDING' ? 'Chờ duyệt' :
-                   selectedSlot.status === 'CONFIRMED' ? 'Đã xác nhận' : 'Bảo trì'}
+                   selectedSlot.status === 'RESERVED' ? 'Đã giữ chỗ' : 'Bảo trì'}
                 </span>
               </div>
               {selectedSlot.current_plate_number && (

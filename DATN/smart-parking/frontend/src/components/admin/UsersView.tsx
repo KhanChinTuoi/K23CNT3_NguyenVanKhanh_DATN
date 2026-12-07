@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Users, Search, Plus, Lock, Unlock, ShieldCheck, X } from 'lucide-react';
-import { User, Role } from '../../types';
+import { Search, Plus, Lock, Unlock, X } from 'lucide-react';
+import { User } from '../../types';
 
 interface UsersViewProps {
   users: User[];
@@ -24,6 +24,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const [email, setEmail] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [selectedRole, setSelectedRole] = useState<'ADMIN' | 'STAFF' | 'CUSTOMER'>('STAFF');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const filteredUsers = users.filter((u) => {
     const matchSearch =
@@ -37,7 +38,14 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !email.trim()) return;
+    setFormError(null);
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!fullName.trim() || !trimmedEmail) return;
+
+    if (users.some((u) => u.email.trim().toLowerCase() === trimmedEmail)) {
+      setFormError(`Email "${trimmedEmail}" đã tồn tại trong hệ thống.`);
+      return;
+    }
 
     const roleName =
       selectedRole === 'ADMIN'
@@ -48,7 +56,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
     onAddUser({
       full_name: fullName.trim(),
-      email: email.trim().toLowerCase(),
+      email: trimmedEmail,
       phone_number: phoneNumber.trim() || undefined,
       status: 'ACTIVE',
       roles: [{ id: selectedRole === 'ADMIN' ? 1 : selectedRole === 'STAFF' ? 2 : 3, code: selectedRole, name: roleName }],
@@ -57,6 +65,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
     setFullName('');
     setEmail('');
     setPhoneNumber('');
+    setFormError(null);
     setIsModalOpen(false);
   };
 
@@ -120,7 +129,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 <th className="py-3 px-4">Số điện thoại</th>
                 <th className="py-3 px-4">Vai trò (RBAC)</th>
                 <th className="py-3 px-4">Trạng thái</th>
-                <th className="py-3 px-4">Ngày đăng ký</th>
+                <th className="py-3 px-4">Ngày tạo / Đăng nhập cuối</th>
                 <th className="py-3 px-4 text-right">Thao tác</th>
               </tr>
             </thead>
@@ -163,7 +172,14 @@ export const UsersView: React.FC<UsersViewProps> = ({
                       </span>
                     </td>
                     <td className="py-3 px-4 text-slate-500">
-                      {new Date(u.created_at).toLocaleDateString('vi-VN')}
+                      <div>{new Date(u.created_at).toLocaleDateString('vi-VN')}</div>
+                      {u.last_login_at ? (
+                        <div className="text-[10px] text-blue-600 font-medium mt-0.5">
+                          Đăng nhập: {new Date(u.last_login_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-slate-400 mt-0.5">Chưa đăng nhập</div>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end space-x-2">
@@ -213,6 +229,12 @@ export const UsersView: React.FC<UsersViewProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3">
+              {formError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-medium">
+                  {formError}
+                </div>
+              )}
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Họ và tên *</label>
                 <input
@@ -259,6 +281,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
                   <option value="ADMIN">ADMIN — Quản trị viên toàn hệ thống</option>
                   <option value="CUSTOMER">CUSTOMER — Khách hàng tự đặt chỗ & thanh toán</option>
                 </select>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Mật khẩu mặc định khi đăng nhập demo: <code className="font-mono text-slate-600">Admin@123</code>
+                </p>
               </div>
 
               <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">

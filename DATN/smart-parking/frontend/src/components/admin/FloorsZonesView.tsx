@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Layers, Plus, X, Building2, MapPin, CheckCircle2 } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { ParkingFloor, ParkingZone, ParkingSlot } from '../../types';
 
 interface FloorsZonesViewProps {

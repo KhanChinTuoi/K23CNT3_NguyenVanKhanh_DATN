@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Receipt, QrCode, CheckCircle2, Clock, Eye, X, ArrowUpRight, ShieldCheck } from 'lucide-react';
+import { Receipt, QrCode, CheckCircle2, Eye, X, ShieldCheck, Download } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Invoice } from '../../types';
 
@@ -24,6 +24,53 @@ export const CustomerInvoicesView: React.FC<CustomerInvoicesViewProps> = ({
     if (!payingInvoice) return;
     onPayInvoice(payingInvoice.id, payMethod);
     setPayingInvoice(null);
+  };
+
+  // Xuất biên lai điện tử (tải file về máy) — Nhóm B4
+  const handleDownloadReceipt = (inv: Invoice) => {
+    const statusLabel =
+      inv.status === 'PAID' ? 'ĐÃ THANH TOÁN' : inv.status === 'UNPAID' ? 'CHỜ THANH TOÁN' : 'ĐÃ HỦY';
+    const row = (label: string, value: string, cls = '') =>
+      `<tr><td>${label}</td><td class="r ${cls}">${value}</td></tr>`;
+
+    const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<title>Biên lai ${inv.invoice_code}</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:24px auto;color:#0f172a}
+h1{font-size:18px;margin:0}
+.muted{color:#64748b;font-size:12px}
+table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}
+td{padding:6px 0;border-bottom:1px solid #e2e8f0}
+.r{text-align:right}
+.total{font-weight:bold;font-size:15px;color:#1d4ed8}
+</style></head><body>
+<h1>BIÊN LAI GỬI XE ĐIỆN TỬ</h1>
+<div class="muted">Smart Parking • Hóa đơn ${inv.invoice_code}</div>
+<table>
+${row('Mã phiên gửi xe', inv.session_code || '—')}
+${row('Biển số xe', inv.plate_number || '—')}
+${row('Thời lượng gửi', `${inv.duration_minutes} phút`)}
+${row('Tiền cước gốc', formatVND(inv.subtotal))}
+${row('Giảm giá', formatVND(inv.discount))}
+${row('Tổng thanh toán', formatVND(inv.total_amount), 'total')}
+${row('Phương thức', inv.payment_method || '—')}
+${row('Mã giao dịch', inv.transaction_ref || '—')}
+${row('Trạng thái', statusLabel)}
+${row('Phát hành', new Date(inv.issued_at).toLocaleString('vi-VN'))}
+${inv.paid_at ? row('Thanh toán lúc', new Date(inv.paid_at).toLocaleString('vi-VN')) : ''}
+</table>
+<p class="muted" style="margin-top:20px">Biên lai được phát hành tự động bởi hệ thống Smart Parking. Vui lòng lưu giữ để đối chiếu khi cần.</p>
+</body></html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `BienLai_${inv.invoice_code}.html`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -265,12 +312,21 @@ export const CustomerInvoicesView: React.FC<CustomerInvoicesViewProps> = ({
               <span>Đã xác nhận thanh toán hợp lệ • Mã giao dịch: {selectedInvoice.transaction_ref || 'TXN-DEMO'}</span>
             </div>
 
-            <button
-              onClick={() => setSelectedInvoice(null)}
-              className="w-full py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold rounded-lg cursor-pointer"
-            >
-              Đóng biên lai
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => handleDownloadReceipt(selectedInvoice)}
+                className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-4 h-4" />
+                Tải biên lai điện tử
+              </button>
+              <button
+                onClick={() => setSelectedInvoice(null)}
+                className="flex-1 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold rounded-lg cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
           </div>
         </div>
       )}

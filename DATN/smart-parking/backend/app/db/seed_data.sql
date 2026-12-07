@@ -90,3 +90,8 @@ INSERT INTO parking_sessions (id, session_code, vehicle_id, slot_id, reservation
 ('88888888-8888-8888-8888-888888888888', 'SES-20261031-0001', 'fffffff3-ffff-ffff-ffff-ffffffffffff', 'ddddddd1-dddd-dddd-dddd-dddddddddddd', NULL, 
  CURRENT_TIMESTAMP - INTERVAL '2 hour 30 minute', 'OPEN')
 ON CONFLICT DO NOTHING;
+
+-- 9. KHỞI TẠO CẤU HÌNH HỆ THỐNG (bản ghi duy nhất id = 1)
+INSERT INTO system_settings (id, max_reservation_lead_hours, check_in_grace_period_minutes, exit_grace_period_minutes, company_name, hotline, address, tax_code) VALUES 
+(1, 24, 15, 10, 'Bãi đỗ xe thông minh Smart Parking', '1900 6789', 'Số 1 Đại Cồ Việt, Hai Bà Trưng, Hà Nội', '0101234567')
+ON CONFLICT (id) DO NOTHING;

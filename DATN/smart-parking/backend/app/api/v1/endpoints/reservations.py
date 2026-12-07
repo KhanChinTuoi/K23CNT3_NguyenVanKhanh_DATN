@@ -14,6 +14,7 @@ from app.models.models import (
 )
 from app.schemas.reservation import ReservationCreate, ReservationOut, ReservationCancel
 from app.api.v1.endpoints.auth import get_current_user, require_roles
+from app.api.v1.endpoints.system_settings import get_or_create_settings
 
 router = APIRouter()
 
@@ -31,7 +32,7 @@ def _check_slot_conflict(
     """
     query = db.query(Reservation).filter(
         Reservation.slot_id == slot_id,
-        Reservation.status.in_(["PENDING", "CONFIRMED"]),
+        Reservation.status == "CONFIRMED",
         # Kiểm tra overlap: (start1 < end2) AND (end1 > start2)
         Reservation.start_at < end_at,
         Reservation.end_at > start_at,
@@ -39,6 +40,38 @@ def _check_slot_conflict(
     if exclude_reservation_id:
         query = query.filter(Reservation.id != exclude_reservation_id)
     return db.query(query.exists()).scalar()
+
+
+def expire_stale_reservations(db: Session) -> None:
+    """
+    Chuyển các đặt chỗ CONFIRMED đã quá hạn check-in (hoặc đã qua giờ kết thúc)
+    sang EXPIRED, đồng thời mở lại ô đỗ về AVAILABLE nếu không còn đặt chỗ hiệu lực khác.
+    Được gọi trước các thao tác đọc/ghi để trạng thái đặt chỗ luôn phản ánh đúng.
+    """
+    now = datetime.now(timezone.utc)
+    stale = db.query(Reservation).filter(
+        Reservation.status == "CONFIRMED",
+        or_(
+            and_(Reservation.check_in_deadline.isnot(None), Reservation.check_in_deadline < now),
+            Reservation.end_at < now,
+        ),
+    ).all()
+    if not stale:
+        return
+
+    for res in stale:
+        res.status = "EXPIRED"
+        slot = db.query(ParkingSlot).filter(ParkingSlot.id == res.slot_id).first()
+        if slot and slot.status == "RESERVED":
+            still_active = db.query(Reservation).filter(
+                Reservation.slot_id == slot.id,
+                Reservation.status == "CONFIRMED",
+                Reservation.id != res.id,
+            ).count()
+            if still_active == 0:
+                slot.status = "AVAILABLE"
+
+    db.commit()
 
 
 @router.post("/reservations", response_model=ReservationOut, status_code=status.HTTP_201_CREATED)
@@ -51,6 +84,9 @@ def create_reservation(
     Đặt chỗ trước: Khách hàng chọn ô đỗ, xe và khung giờ muốn đặt.
     Hệ thống kiểm tra xung đột thời gian và tạo đặt chỗ mới.
     """
+    # Dọn các đặt chỗ đã hết hạn trước khi kiểm tra xung đột/khả dụng.
+    expire_stale_reservations(db)
+
     # 1. Kiểm tra ô đỗ tồn tại và khả dụng
     slot = db.query(ParkingSlot).filter(ParkingSlot.id == body.slot_id).with_for_update().first()
     if not slot:
@@ -81,7 +117,7 @@ def create_reservation(
     # 4. Mỗi xe chỉ được có 1 lượt đặt chỗ / phiên gửi hoạt động tại một thời điểm
     if db.query(Reservation).filter(
         Reservation.vehicle_id == body.vehicle_id,
-        Reservation.status.in_(["PENDING", "CONFIRMED"]),
+        Reservation.status == "CONFIRMED",
     ).first():
         raise HTTPException(
             status_code=409,
@@ -101,6 +137,15 @@ def create_reservation(
     if body.start_at <= now:
         raise HTTPException(status_code=400, detail="Thời gian bắt đầu phải ở trong tương lai")
 
+    # 5b. Giới hạn đặt trước tối đa theo cấu hình hệ thống
+    sys_settings = get_or_create_settings(db)
+    max_lead = timedelta(hours=sys_settings.max_reservation_lead_hours)
+    if body.start_at > now + max_lead:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Chỉ được đặt chỗ trước tối đa {sys_settings.max_reservation_lead_hours} giờ kể từ hiện tại",
+        )
+
     # 6. Kiểm tra xung đột đặt chỗ trùng thời gian
     if _check_slot_conflict(db, body.slot_id, body.start_at, body.end_at):
         raise HTTPException(
@@ -111,8 +156,10 @@ def create_reservation(
     # 7. Tạo mã đặt chỗ duy nhất (RSV + 8 ký tự hex)
     reservation_code = "RSV" + secrets.token_hex(4).upper()
 
-    # 8. Deadline check-in = start_at + 15 phút
-    check_in_deadline = body.start_at + timedelta(minutes=15)
+    # 8. Deadline check-in = start_at + ân hạn check-in (theo cấu hình hệ thống)
+    check_in_deadline = body.start_at + timedelta(
+        minutes=sys_settings.check_in_grace_period_minutes
+    )
 
     # 9. Tạo bản ghi đặt chỗ
     reservation = Reservation(
@@ -147,8 +194,9 @@ def get_my_reservations(
 ):
     """
     Lấy danh sách đặt chỗ của người dùng hiện tại.
-    Có thể lọc theo status: PENDING, CONFIRMED, CANCELLED, EXPIRED, CHECKED_IN
+    Có thể lọc theo status: CONFIRMED, CANCELLED, EXPIRED, CHECKED_IN
     """
+    expire_stale_reservations(db)
     query = db.query(Reservation).filter(Reservation.user_id == current_user.id)
     if status_filter:
         query = query.filter(Reservation.status == status_filter.upper())
@@ -162,6 +210,7 @@ def get_reservation_detail(
     current_user: User = Depends(require_roles("CUSTOMER")),
 ):
     """Lấy chi tiết một đặt chỗ theo ID."""
+    expire_stale_reservations(db)
     reservation = db.query(Reservation).filter(
         Reservation.id == reservation_id,
         Reservation.user_id == current_user.id,
@@ -179,8 +228,9 @@ def cancel_reservation(
     current_user: User = Depends(require_roles("CUSTOMER")),
 ):
     """
-    Hủy đặt chỗ. Chỉ hủy được khi trạng thái là PENDING hoặc CONFIRMED.
+    Hủy đặt chỗ. Chỉ hủy được khi trạng thái là CONFIRMED.
     """
+    expire_stale_reservations(db)
     reservation = db.query(Reservation).filter(
         Reservation.id == reservation_id,
         Reservation.user_id == current_user.id,
@@ -188,7 +238,7 @@ def cancel_reservation(
     if not reservation:
         raise HTTPException(status_code=404, detail="Không tìm thấy đặt chỗ")
 
-    if reservation.status not in ["PENDING", "CONFIRMED"]:
+    if reservation.status != "CONFIRMED":
         raise HTTPException(
             status_code=400,
             detail=f"Không thể hủy đặt chỗ ở trạng thái '{reservation.status}'"
@@ -201,7 +251,7 @@ def cancel_reservation(
     if slot and slot.status == "RESERVED":
         other_active = db.query(Reservation).filter(
             Reservation.slot_id == slot.id,
-            Reservation.status.in_(["PENDING", "CONFIRMED"]),
+            Reservation.status == "CONFIRMED",
             Reservation.id != reservation_id,
         ).count()
         if other_active == 0:

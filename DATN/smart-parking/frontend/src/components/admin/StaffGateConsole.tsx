@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  QrCode, Search, CheckCircle2, XCircle, AlertTriangle,
-  Car, Clock, MapPin, ArrowRight, ArrowLeft, Zap,
-  RefreshCw, Shield, Ticket, CircleDollarSign, LogIn, LogOut
+  QrCode, Search, CheckCircle2, XCircle,
+  Car, Clock, MapPin, ArrowRight, Zap,
+  RefreshCw, Shield, Ticket, LogIn, LogOut
 } from 'lucide-react';
 import { ParkingSlot, Reservation, ParkingSession, Vehicle, PricingRule } from '../../types';
 
@@ -44,17 +44,37 @@ function formatVND(amount: number) {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
 }
 
+// Tính phí đỗ xe — PHẢI khớp với backend `_calculate_fee`
+// (backend/app/api/v1/endpoints/sessions.py) để số hiển thị = số thu thực tế.
 function calcFee(session: ParkingSession, rules: PricingRule[]): number {
   const entryMs = new Date(session.entry_at).getTime();
   const durationMin = Math.max(0, Math.floor((Date.now() - entryMs) / 60000));
-  const GRACE = 15;
-  const billableMin = Math.max(0, durationMin - GRACE);
-  const billableHours = Math.ceil(billableMin / 60);
+
   const rule = rules.find(r => r.vehicle_type === session.vehicle_type) || rules[0];
-  const rate = rule ? rule.rate : 20000;
-  const raw = billableHours * rate;
-  const cap = rule?.max_fee_per_day;
-  return cap ? Math.min(raw, cap) : raw;
+  if (!rule) return 0;
+
+  // Trong thời gian ân hạn (grace) → miễn phí hoàn toàn
+  if (durationMin <= rule.grace_period_minutes) return 0;
+
+  let fee = 0;
+  if (rule.calculation_type === 'BLOCK') {
+    const blockSize = rule.block_minutes || 60;
+    fee = Math.ceil(durationMin / blockSize) * rule.rate;
+  } else if (rule.calculation_type === 'DAILY') {
+    fee = Math.ceil(durationMin / 1440) * rule.rate;
+  } else {
+    // HOURLY (mặc định)
+    fee = Math.ceil(durationMin / 60) * rule.rate;
+  }
+
+  fee = Math.max(fee, rule.min_fee);
+
+  if (rule.max_fee_per_day) {
+    const daysCount = Math.max(1, Math.ceil(durationMin / 1440));
+    fee = Math.min(fee, rule.max_fee_per_day * daysCount);
+  }
+
+  return fee;
 }
 
 function formatDuration(entryAt: string): string {
@@ -151,7 +171,7 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
     setTimeout(() => {
       const normalizedInput = code.replace(/[^A-Z0-9]/g, '');
 
-      // 1. Tra cứu lượt đặt chỗ ĐÃ XÁC NHẬN (đã duyệt tại quầy) theo MÃ QR vào cổng / MÃ đặt chỗ / BIỂN SỐ
+      // 1. Tra cứu lượt đặt chỗ ĐÃ GIỮ CHỖ (CONFIRMED) theo MÃ QR vào cổng / MÃ đặt chỗ / BIỂN SỐ
       const reservation = reservations.find(
         r =>
           r.status === 'CONFIRMED' &&
@@ -189,36 +209,19 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
         return;
       }
 
-      // 1b. Đặt chỗ tồn tại nhưng CHƯA được duyệt tại quầy → chặn vào cổng
-      const pendingReservation = reservations.find(
-        r =>
-          r.status === 'PENDING' &&
-          (r.entry_code?.toUpperCase() === code ||
-            r.reservation_code.toUpperCase() === code ||
-            (!!normalizedInput &&
-              (r.plate_number || '').replace(/[^A-Z0-9]/gi, '').toUpperCase() === normalizedInput))
-      );
-      if (pendingReservation) {
-        setVerifyResult({
-          status: 'error',
-          message: `Đặt chỗ ${pendingReservation.reservation_code} CHƯA được duyệt. Vui lòng đưa khách ra quầy Duyệt Đặt Trước để xác nhận mã QR trước khi cho xe vào bãi.`,
-        });
-        return;
-      }
-
-      // 2. Dự phòng: tra theo biển số trong danh mục phương tiện (ô đang giữ chỗ đã xác nhận)
+      // 2. Dự phòng: tra theo biển số trong danh mục phương tiện (ô đang giữ chỗ cho lượt đặt trước)
       const vehicle = vehicles.find(
         v => v.plate_normalized === normalizedInput || v.plate_number.replace(/[^A-Z0-9]/gi, '').toUpperCase() === normalizedInput
       );
 
       if (vehicle) {
-        const pendingRes = reservations.find(
+        const activeRes = reservations.find(
           r => r.vehicle_id === vehicle.id && r.status === 'CONFIRMED'
         );
-        if (pendingRes) {
-          const slot = slots.find(s => s.id === pendingRes.slot_id);
+        if (activeRes) {
+          const slot = slots.find(s => s.id === activeRes.slot_id);
           if (slot) {
-            setVerifyResult({ status: 'valid_reservation', reservation: pendingRes, slot });
+            setVerifyResult({ status: 'valid_reservation', reservation: activeRes, slot });
             return;
           }
         }
@@ -233,7 +236,7 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
 
       setVerifyResult({
         status: 'error',
-        message: `Mã "${code}" không khớp với đặt chỗ nào đã được duyệt. Nhập biển số xe bên dưới để check-in vãng lai.`,
+        message: `Mã "${code}" không khớp với đặt chỗ nào có hiệu lực. Nhập biển số xe bên dưới để check-in vãng lai.`,
       });
     }, 400); // Simulate async lookup
   };
@@ -342,7 +345,7 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
             <span>Staff Gate Console</span>
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Trạm cổng vào/ra — Quét QR vào cổng (đã duyệt tại quầy), check-in xe vãng lai, thu phí &amp; mở barrier
+            Trạm cổng vào/ra — Quét QR vào cổng (đã giữ chỗ), check-in xe vãng lai, thu phí &amp; mở barrier
           </p>
         </div>
 

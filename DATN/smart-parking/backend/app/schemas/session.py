@@ -33,6 +33,9 @@ class InvoiceOut(BaseModel):
     id: uuid.UUID
     invoice_code: str
     session_id: uuid.UUID
+    pricing_rule_id: Optional[uuid.UUID] = None
+    # Bản chụp biểu giá áp dụng tại thời điểm tính phí (JSONB snapshot)
+    pricing_snapshot: dict = {}
     duration_minutes: int
     subtotal: Decimal
     discount: Decimal
@@ -70,3 +73,16 @@ class PaymentOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class InvoiceDiscountUpdate(BaseModel):
+    """Schema để áp dụng giảm giá cho hóa đơn chưa thanh toán."""
+    discount_amount: Decimal
+    reason: Optional[str] = None
+
+    @field_validator("discount_amount")
+    @classmethod
+    def validate_discount_amount(cls, value: Decimal) -> Decimal:
+        if value < 0:
+            raise ValueError("Số tiền giảm giá không được âm.")
+        return value

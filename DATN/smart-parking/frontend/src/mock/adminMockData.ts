@@ -1,7 +1,7 @@
 import { 
   ParkingLot, ParkingFloor, ParkingZone, ParkingSlot, 
   Vehicle, User, Reservation, ParkingSession, Invoice, 
-  PricingRule, AuditLog, AdminDashboardMetrics, SystemSettings 
+  PricingRule, AuditLog, SystemSettings 
 } from '../types';
 
 export const initialParkingLots: ParkingLot[] = [
@@ -88,7 +88,7 @@ export const initialSlots: ParkingSlot[] = [
     zone_id: 'ccccccc1-cccc-cccc-cccc-cccccccccccc',
     code: 'A-02',
     vehicle_type: 'CAR_4_SEAT',
-    status: 'CONFIRMED',
+    status: 'RESERVED',
     zone_name: 'Khu A - Ô tô 4 chỗ',
     floor_name: 'Tầng Hầm B1',
     current_plate_number: '30A-888.88',
@@ -107,7 +107,7 @@ export const initialSlots: ParkingSlot[] = [
     zone_id: 'ccccccc1-cccc-cccc-cccc-cccccccccccc',
     code: 'A-04',
     vehicle_type: 'CAR_4_SEAT',
-    status: 'PENDING',
+    status: 'RESERVED',
     zone_name: 'Khu A - Ô tô 4 chỗ',
     floor_name: 'Tầng Hầm B1',
     current_plate_number: '30F-456.78',
@@ -348,7 +348,6 @@ export const initialReservations: Reservation[] = [
   {
     id: '77777777-7777-7777-7777-777777777777',
     reservation_code: 'RSV-20261108-8888',
-    confirm_code: 'RCF-20261108-8888',
     entry_code: 'REN-20261108-8888',
     user_id: '33333333-3333-3333-3333-333333333333',
     vehicle_id: 'fffffff1-ffff-ffff-ffff-ffffffffffff',
@@ -365,7 +364,6 @@ export const initialReservations: Reservation[] = [
   {
     id: '77777777-7777-7777-7777-777777777779',
     reservation_code: 'RSV-20261109-7777',
-    confirm_code: 'RCF-20261109-7777',
     entry_code: 'REN-20261109-7777',
     user_id: '33333333-3333-3333-3333-333333333333',
     vehicle_id: 'fffffff5-ffff-ffff-ffff-ffffffffffff',
@@ -373,7 +371,7 @@ export const initialReservations: Reservation[] = [
     start_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     end_at: new Date(Date.now() + 210 * 60 * 1000).toISOString(),
     check_in_deadline: new Date(Date.now() + 75 * 60 * 1000).toISOString(),
-    status: 'PENDING',
+    status: 'CONFIRMED',
     user_name: 'Lê Khách Hàng',
     plate_number: '30F-456.78',
     slot_code: 'A-04',
@@ -382,7 +380,6 @@ export const initialReservations: Reservation[] = [
   {
     id: '77777777-7777-7777-7777-777777777778',
     reservation_code: 'RSV-20261108-1204',
-    confirm_code: 'RCF-20261108-1204',
     entry_code: 'REN-20261108-1204',
     user_id: '44444444-4444-4444-4444-444444444444',
     vehicle_id: 'fffffff3-ffff-ffff-ffff-ffffffffffff',

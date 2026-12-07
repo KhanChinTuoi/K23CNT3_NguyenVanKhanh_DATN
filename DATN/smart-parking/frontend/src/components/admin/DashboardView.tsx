@@ -1,12 +1,11 @@
 import React from 'react';
 import { 
-  Grid3X3, CheckCircle2, Car, AlertTriangle, ShieldAlert, 
+  Grid3X3, CheckCircle2, Car, AlertTriangle, 
   CircleDollarSign, ArrowUpRight, ArrowDownRight, Activity, 
-  TrendingUp, Clock, Eye, Sparkles
+  TrendingUp, Clock, Eye
 } from 'lucide-react';
 import { 
-  ParkingSlot, ParkingSession, Invoice, AdminDashboardMetrics, 
-  VehicleType 
+  ParkingSlot, ParkingSession, Invoice, AdminDashboardMetrics 
 } from '../../types';
 
 interface DashboardViewProps {
@@ -46,10 +45,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         return 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100';
       case 'OCCUPIED':
         return 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100';
-      case 'PENDING':
+      case 'RESERVED':
         return 'bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100';
-      case 'CONFIRMED':
-        return 'bg-sky-50 text-sky-700 border-sky-300 hover:bg-sky-100';
       case 'MAINTENANCE':
         return 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200';
       default:
@@ -62,14 +59,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     switch (slot.status) {
       case 'AVAILABLE': return 'Trống';
       case 'OCCUPIED': return slot.current_plate_number || 'Có xe';
-      case 'PENDING': return 'Chờ duyệt';
-      case 'CONFIRMED': return 'Đã XN';
+      case 'RESERVED': return 'Đã giữ chỗ';
       default: return 'Khóa';
     }
   };
 
-  const pendingSlots = slots.filter(s => s.status === 'PENDING').length;
-  const confirmedSlots = slots.filter(s => s.status === 'CONFIRMED').length;
+  const reservedSlots = slots.filter(s => s.status === 'RESERVED').length;
 
   return (
     <div className="space-y-6">
@@ -265,11 +260,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="flex items-center space-x-1.5">
               <span className="w-3 h-3 rounded bg-amber-500 inline-block"></span>
-              <span className="font-medium text-slate-700">Chờ duyệt ({pendingSlots})</span>
-            </div>
-            <div className="flex items-center space-x-1.5">
-              <span className="w-3 h-3 rounded bg-sky-500 inline-block"></span>
-              <span className="font-medium text-slate-700">Đã xác nhận ({confirmedSlots})</span>
+              <span className="font-medium text-slate-700">Đã giữ chỗ ({reservedSlots})</span>
             </div>
             <div className="flex items-center space-x-1.5">
               <span className="w-3 h-3 rounded bg-slate-400 inline-block"></span>

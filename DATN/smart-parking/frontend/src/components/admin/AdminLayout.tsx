@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AdminSidebar, AdminTab } from './AdminSidebar';
+import { AdminSidebar, AdminTab, canAccessTab, getDefaultTab } from './AdminSidebar';
 import { AdminHeader } from './AdminHeader';
 import { DashboardView } from './DashboardView';
 import { ParkingLotsView } from './ParkingLotsView';
@@ -15,7 +15,13 @@ import { ReportsView } from './ReportsView';
 import { AuditLogsView } from './AuditLogsView';
 import { SettingsView } from './SettingsView';
 import { StaffGateConsole } from './StaffGateConsole';
-import { ReservationReviewConsole } from './ReservationReviewConsole';
+import { apiClient } from '../../api/client';
+import {
+  enrichInvoices,
+  enrichSessions,
+  mapBackendAuditLogs,
+  normalizeBackendSlots,
+} from '../../api/syncHelpers';
 
 import {
   initialParkingLots,
@@ -63,10 +69,24 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   health,
   onRefreshHealth,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+  // Phân quyền giao diện: vai trò quyết định tab mặc định và tab được phép truy cập
+  const roleCodes = currentUser?.roles.map((r) => r.code) ?? [];
+  const isAdmin = roleCodes.includes('ADMIN');
+  const primaryRole = isAdmin ? 'ADMIN' : roleCodes.includes('STAFF') ? 'STAFF' : 'CUSTOMER';
+
+  const [activeTab, setActiveTab] = useState<AdminTab>(() => getDefaultTab(roleCodes));
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Core Data States
+  // Chỉ render tab hợp lệ với vai trò hiện tại (chặn cả trường hợp state bị đặt sai)
+  const allowedTab: AdminTab = canAccessTab(activeTab, roleCodes) ? activeTab : getDefaultTab(roleCodes);
+
+  // Khi đổi tài khoản/vai trò, đưa về tab mặc định nếu tab hiện tại không có quyền
+  useEffect(() => {
+    setActiveTab((prev) => (canAccessTab(prev, roleCodes) ? prev : getDefaultTab(roleCodes)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
+
+  // Core Data States (đọc từ kho dùng chung, khởi tạo từ mock seed nếu chưa có)
   const [lots, setLots] = useState<ParkingLot[]>(() => {
     const saved = localStorage.getItem('sp_admin_lots');
     return saved ? JSON.parse(saved) : initialParkingLots;
@@ -143,19 +163,126 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     localStorage.setItem('sp_admin_settings', JSON.stringify(settings));
   }, [slots, sessions, invoices, auditLogs, lots, floors, zones, vehicles, users, pricingRules, reservations, settings]);
 
+  // Đồng bộ dữ liệu thật từ Backend API khi đăng nhập bằng JWT hợp lệ
+  useEffect(() => {
+    if (!apiClient.hasRealToken()) return;
+    let cancelled = false;
+
+    const syncAdminFromBackend = async () => {
+      try {
+        const lotsRes = await apiClient.getParkingLots();
+        if (cancelled) return;
+
+        if (lotsRes.length > 0) {
+          setLots(lotsRes);
+        }
+
+        const primaryLotId = lotsRes[0]?.id;
+        const [slotsRes, vehiclesRes, sessionsRes, invoicesRes, logsRes, floorsRes, pricingRes, usersRes, settingsRes] =
+          await Promise.allSettled([
+            primaryLotId ? apiClient.getSlotsByLot(primaryLotId) : Promise.resolve([]),
+            apiClient.getVehicles(),
+            apiClient.getSessions(),
+            apiClient.getInvoices(),
+            isAdmin ? apiClient.getAuditLogs(0, 50) : Promise.resolve([]),
+            primaryLotId ? apiClient.getFloorsByLot(primaryLotId) : Promise.resolve([]),
+            isAdmin ? apiClient.getPricingRules() : Promise.resolve([]),
+            isAdmin ? apiClient.getUsers() : Promise.resolve([]),
+            apiClient.getSystemSettings(),
+          ]);
+
+        if (cancelled) return;
+
+        const nextSlots =
+          slotsRes.status === 'fulfilled' && slotsRes.value.length > 0
+            ? normalizeBackendSlots(slotsRes.value)
+            : slots;
+        if (slotsRes.status === 'fulfilled' && slotsRes.value.length > 0) {
+          setSlots(nextSlots);
+        }
+
+        const nextVehicles =
+          vehiclesRes.status === 'fulfilled' ? vehiclesRes.value : vehicles;
+        if (vehiclesRes.status === 'fulfilled') {
+          setVehicles(nextVehicles);
+        }
+
+        const nextSessions =
+          sessionsRes.status === 'fulfilled'
+            ? enrichSessions(sessionsRes.value, nextVehicles, nextSlots)
+            : sessions;
+        if (sessionsRes.status === 'fulfilled') {
+          setSessions(nextSessions);
+        }
+
+        if (invoicesRes.status === 'fulfilled') {
+          setInvoices(enrichInvoices(invoicesRes.value, nextSessions, nextVehicles));
+        }
+
+        if (logsRes.status === 'fulfilled' && logsRes.value.length > 0) {
+          setAuditLogs(mapBackendAuditLogs(logsRes.value));
+        }
+
+        if (floorsRes.status === 'fulfilled' && floorsRes.value.length > 0) {
+          const backendFloors = floorsRes.value;
+          setFloors(backendFloors);
+          const zonesResults = await Promise.allSettled(
+            backendFloors.map((f) => apiClient.getZonesByFloor(f.id))
+          );
+          if (cancelled) return;
+          const backendZones = zonesResults
+            .filter((r): r is PromiseFulfilledResult<ParkingZone[]> => r.status === 'fulfilled')
+            .flatMap((r) => r.value);
+          if (backendZones.length > 0) {
+            setZones(backendZones);
+          }
+        }
+
+        if (pricingRes.status === 'fulfilled' && pricingRes.value.length > 0) {
+          setPricingRules(pricingRes.value);
+        }
+
+        if (usersRes.status === 'fulfilled' && usersRes.value.length > 0) {
+          setUsers(usersRes.value);
+        }
+
+        if (settingsRes.status === 'fulfilled') {
+          setSettings({ ...settingsRes.value, tax_code: settingsRes.value.tax_code ?? '' });
+        }
+      } catch {
+        // Giữ nguyên dữ liệu cache localStorage nếu Backend tạm thời không phản hồi
+      }
+    };
+
+    syncAdminFromBackend();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
+
   // Compute 8 KPI Metrics dynamically
   const totalSlots = slots.length;
   const availableSlots = slots.filter((s) => s.status === 'AVAILABLE').length;
   const occupiedSlots = slots.filter((s) => s.status === 'OCCUPIED').length;
   const maintenanceSlots = slots.filter((s) => s.status === 'MAINTENANCE').length;
-  // Ô đang giữ chỗ cho đặt trước: gồm cả ĐANG XÁC NHẬN (PENDING) và ĐÃ XÁC NHẬN (CONFIRMED)
-  const reservedSlots = slots.filter((s) => s.status === 'PENDING' || s.status === 'CONFIRMED').length;
+  // Ô đang giữ chỗ cho một lượt đặt trước
+  const reservedSlots = slots.filter((s) => s.status === 'RESERVED').length;
+  const isToday = (iso?: string): boolean => {
+    if (!iso) return false;
+    const d = new Date(iso);
+    const t = new Date();
+    return (
+      d.getFullYear() === t.getFullYear() &&
+      d.getMonth() === t.getMonth() &&
+      d.getDate() === t.getDate()
+    );
+  };
   const currentlyParked = sessions.filter((s) => s.status === 'OPEN').length;
   const todayRevenue = invoices
-    .filter((i) => i.status === 'PAID')
+    .filter((i) => i.status === 'PAID' && isToday(i.paid_at || i.issued_at))
     .reduce((sum, i) => sum + i.total_amount, 0);
-  const entriesToday = sessions.length;
-  const exitsToday = sessions.filter((s) => s.status === 'CLOSED').length;
+  const entriesToday = sessions.filter((s) => isToday(s.entry_at)).length;
+  const exitsToday = sessions.filter((s) => s.status === 'CLOSED' && isToday(s.exit_at)).length;
   const occupancyRate = totalSlots > 0 ? Math.round(((occupiedSlots + reservedSlots) / totalSlots) * 100) : 0;
 
   const metrics: AdminDashboardMetrics = {
@@ -177,7 +304,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       id: Date.now(),
       actor_name: currentUser?.full_name || 'Trần Quản Trị',
       actor_email: currentUser?.email || 'admin@parking.vn',
-      actor_role: 'ADMIN',
+      actor_role: primaryRole,
       action,
       entity_type: entityType,
       entity_id: entityId,
@@ -188,8 +315,30 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     setAuditLogs((prev) => [newLog, ...prev]);
   };
 
+  // Cập nhật cấu hình hệ thống: lưu cục bộ và đồng bộ lên Backend khi có JWT thật
+  const handleUpdateSettings = async (next: SystemSettings) => {
+    setSettings(next);
+    if (apiClient.hasRealToken()) {
+      try {
+        const saved = await apiClient.updateSystemSettings(next);
+        setSettings(saved);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể lưu cấu hình hệ thống lên máy chủ.');
+      }
+    }
+  };
+
   // Handlers for Slot Updates
-  const handleUpdateSlotStatus = (slotId: string, newStatus: SlotStatus) => {
+  const handleUpdateSlotStatus = async (slotId: string, newStatus: SlotStatus) => {
+    if (apiClient.hasRealToken() && (newStatus === 'AVAILABLE' || newStatus === 'MAINTENANCE')) {
+      try {
+        await apiClient.updateSlotStatus(slotId, newStatus);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái ô đỗ.');
+        return;
+      }
+    }
+
     setSlots((prev) =>
       prev.map((s) => {
         if (s.id === slotId) {
@@ -211,50 +360,126 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     );
   };
 
-  const handleAddSlot = (newSlotData: Omit<ParkingSlot, 'id'>) => {
-    const id = 'slot-' + Date.now();
+  const handleAddSlot = async (newSlotData: Omit<ParkingSlot, 'id'>) => {
+    let createdId = 'slot-' + Date.now();
+    if (apiClient.hasRealToken()) {
+      try {
+        const created = await apiClient.createSlot(newSlotData.zone_id, {
+          code: newSlotData.code,
+          vehicle_type: newSlotData.vehicle_type,
+        });
+        createdId = created.id;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể tạo ô đỗ mới.');
+        return;
+      }
+    }
+
     const newSlot: ParkingSlot = {
       ...newSlotData,
-      id,
+      id: createdId,
     };
     setSlots((prev) => [...prev, newSlot]);
-    addAuditLog('TẠO_Ô_ĐỖ', 'ParkingSlot', id, `Tạo mới ô đỗ ${newSlot.code} (${newSlot.vehicle_type})`);
+    addAuditLog('TẠO_Ô_ĐỖ', 'ParkingSlot', createdId, `Tạo mới ô đỗ ${newSlot.code} (${newSlot.vehicle_type})`);
   };
 
   // Handlers for Lots
-  const handleAddLot = (lotData: Omit<ParkingLot, 'id'>) => {
-    const id = 'lot-' + Date.now();
-    const newLot: ParkingLot = { ...lotData, id };
+  const handleAddLot = async (lotData: Omit<ParkingLot, 'id'>) => {
+    let createdId = 'lot-' + Date.now();
+    if (apiClient.hasRealToken()) {
+      try {
+        const created = await apiClient.createParkingLot({
+          name: lotData.name,
+          address: lotData.address,
+          description: lotData.description,
+        });
+        createdId = created.id;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể tạo bãi đỗ xe.');
+        return;
+      }
+    }
+    const newLot: ParkingLot = { ...lotData, id: createdId };
     setLots((prev) => [...prev, newLot]);
-    addAuditLog('TẠO_BÃI_ĐỖ', 'ParkingLot', id, `Khởi tạo bãi đỗ mới: ${newLot.name}`);
+    addAuditLog('TẠO_BÃI_ĐỖ', 'ParkingLot', createdId, `Khởi tạo bãi đỗ mới: ${newLot.name}`);
   };
 
-  const handleUpdateLotStatus = (lotId: string, status: ParkingLot['status']) => {
+  const handleUpdateLotStatus = async (lotId: string, status: ParkingLot['status']) => {
+    if (apiClient.hasRealToken()) {
+      const backendStatus = status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE';
+      try {
+        await apiClient.updateParkingLot(lotId, { status: backendStatus });
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái bãi xe.');
+        return;
+      }
+    }
     setLots((prev) => prev.map((l) => (l.id === lotId ? { ...l, status } : l)));
     addAuditLog('ĐỔI_TRẠNG_THÁI_BÃI', 'ParkingLot', lotId, `Đổi trạng thái bãi sang ${status}`);
   };
 
   // Handlers for Floors & Zones
-  const handleAddFloor = (floorData: Omit<ParkingFloor, 'id'>) => {
-    const id = 'floor-' + Date.now();
-    setFloors((prev) => [...prev, { ...floorData, id }]);
-    addAuditLog('TẠO_TẦNG', 'ParkingFloor', id, `Tạo mới sàn: ${floorData.name}`);
+  const handleAddFloor = async (floorData: Omit<ParkingFloor, 'id'>) => {
+    let createdId = 'floor-' + Date.now();
+    if (apiClient.hasRealToken()) {
+      try {
+        const created = await apiClient.createFloor(floorData.parking_lot_id, {
+          name: floorData.name,
+          floor_number: floorData.floor_number,
+        });
+        createdId = created.id;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể tạo tầng mới.');
+        return;
+      }
+    }
+    setFloors((prev) => [...prev, { ...floorData, id: createdId }]);
+    addAuditLog('TẠO_TẦNG', 'ParkingFloor', createdId, `Tạo mới sàn: ${floorData.name}`);
   };
 
-  const handleAddZone = (zoneData: Omit<ParkingZone, 'id'>) => {
-    const id = 'zone-' + Date.now();
-    setZones((prev) => [...prev, { ...zoneData, id }]);
-    addAuditLog('TẠO_KHU_VỰC', 'ParkingZone', id, `Tạo mới khu vực: ${zoneData.name}`);
+  const handleAddZone = async (zoneData: Omit<ParkingZone, 'id'>) => {
+    let createdId = 'zone-' + Date.now();
+    if (apiClient.hasRealToken()) {
+      try {
+        const created = await apiClient.createZone(zoneData.floor_id, {
+          name: zoneData.name,
+          description: zoneData.description,
+        });
+        createdId = created.id;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể tạo khu vực mới.');
+        return;
+      }
+    }
+    setZones((prev) => [...prev, { ...zoneData, id: createdId }]);
+    addAuditLog('TẠO_KHU_VỰC', 'ParkingZone', createdId, `Tạo mới khu vực: ${zoneData.name}`);
   };
 
   // Handlers for Vehicles
-  const handleAddVehicle = (vehicleData: Omit<Vehicle, 'id' | 'created_at'>) => {
-    const id = 'veh-' + Date.now();
-    const newVeh: Vehicle = {
-      ...vehicleData,
-      id,
-      created_at: new Date().toISOString(),
-    };
+  const handleAddVehicle = async (vehicleData: Omit<Vehicle, 'id' | 'created_at'>) => {
+    let createdVeh: Vehicle | null = null;
+    if (apiClient.hasRealToken()) {
+      try {
+        createdVeh = await apiClient.createVehicle({
+          plate_number: vehicleData.plate_number,
+          type: vehicleData.type,
+          brand_model: vehicleData.brand_model,
+          color: vehicleData.color,
+        });
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể đăng ký phương tiện.');
+        return;
+      }
+    }
+
+    const id = createdVeh?.id || 'veh-' + Date.now();
+    const newVeh: Vehicle = createdVeh
+      ? { ...vehicleData, ...createdVeh }
+      : {
+          ...vehicleData,
+          id,
+          created_at: new Date().toISOString(),
+        };
     setVehicles((prev) => [newVeh, ...prev]);
     addAuditLog('ĐĂNG_KÝ_XE', 'Vehicle', id, `Đăng ký xe biển ${newVeh.plate_number} cho ${newVeh.owner_name}`);
   };
@@ -271,20 +496,40 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     addAuditLog('TẠO_NGƯỜI_DÙNG', 'User', id, `Thêm tài khoản ${newUser.full_name} (${newUser.email})`);
   };
 
-  const handleToggleUserStatus = (userId: string) => {
-    setUsers((prev) =>
-      prev.map((u) => {
-        if (u.id === userId) {
-          const newStatus = u.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE';
-          addAuditLog('KHÓA_MỞ_TÀI_KHOẢN', 'User', userId, `Đổi trạng thái ${u.email} sang ${newStatus}`);
-          return { ...u, status: newStatus };
-        }
-        return u;
-      })
-    );
+  const handleToggleUserStatus = async (userId: string) => {
+    const target = users.find((u) => u.id === userId);
+    if (!target) return;
+    const newStatus: User['status'] = target.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE';
+
+    if (apiClient.hasRealToken() && isAdmin) {
+      try {
+        const updated = await apiClient.updateUserStatus(userId, newStatus);
+        setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, ...updated } : u)));
+        addAuditLog('KHÓA_MỞ_TÀI_KHOẢN', 'User', userId, `Đổi trạng thái ${target.email} sang ${newStatus}`);
+        return;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái tài khoản.');
+        return;
+      }
+    }
+
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status: newStatus } : u)));
+    addAuditLog('KHÓA_MỞ_TÀI_KHOẢN', 'User', userId, `Đổi trạng thái ${target.email} sang ${newStatus}`);
   };
 
-  const handleChangeUserRole = (userId: string, newRoleCode: 'ADMIN' | 'STAFF' | 'CUSTOMER') => {
+  const handleChangeUserRole = async (userId: string, newRoleCode: 'ADMIN' | 'STAFF' | 'CUSTOMER') => {
+    if (apiClient.hasRealToken() && isAdmin) {
+      try {
+        const updated = await apiClient.updateUserRoles(userId, [newRoleCode]);
+        setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, ...updated } : u)));
+        addAuditLog('ĐỔI_VAI_TRÒ', 'User', userId, `Gán vai trò ${newRoleCode}`);
+        return;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể đổi vai trò người dùng.');
+        return;
+      }
+    }
+
     const roleName =
       newRoleCode === 'ADMIN' ? 'Quản trị viên' : newRoleCode === 'STAFF' ? 'Nhân viên vận hành' : 'Khách hàng';
     setUsers((prev) =>
@@ -302,23 +547,47 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   };
 
   // Handlers for Pricing Rules
-  const handleAddPricingRule = (ruleData: Omit<PricingRule, 'id'>) => {
+  const handleAddPricingRule = async (ruleData: Omit<PricingRule, 'id'>) => {
+    if (apiClient.hasRealToken()) {
+      try {
+        const created = await apiClient.createPricingRule({
+          ...ruleData,
+          // Gắn biểu giá vào bãi xe thật đang quản lý thay vì ID mẫu
+          parking_lot_id: lots[0]?.id || ruleData.parking_lot_id,
+        });
+        setPricingRules((prev) => [...prev, created]);
+        addAuditLog('TẠO_QUY_TẮC_GIÁ', 'PricingRule', created.id, `Tạo biểu giá mới: ${created.name}`);
+        return;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể tạo biểu giá.');
+        return;
+      }
+    }
+
     const id = 'rule-' + Date.now();
     setPricingRules((prev) => [...prev, { ...ruleData, id }]);
     addAuditLog('TẠO_QUY_TẮC_GIÁ', 'PricingRule', id, `Tạo biểu giá mới: ${ruleData.name}`);
   };
 
-  const handleToggleRuleStatus = (ruleId: string) => {
-    setPricingRules((prev) =>
-      prev.map((r) => {
-        if (r.id === ruleId) {
-          const nextActive = !r.is_active;
-          addAuditLog('BẬT_TẮT_QUY_TẮC_GIÁ', 'PricingRule', ruleId, `Đổi trạng thái ${r.name} sang ${nextActive}`);
-          return { ...r, is_active: nextActive };
-        }
-        return r;
-      })
-    );
+  const handleToggleRuleStatus = async (ruleId: string) => {
+    const target = pricingRules.find((r) => r.id === ruleId);
+    if (!target) return;
+    const nextActive = !target.is_active;
+
+    if (apiClient.hasRealToken()) {
+      try {
+        const updated = await apiClient.updatePricingRule(ruleId, { is_active: nextActive });
+        setPricingRules((prev) => prev.map((r) => (r.id === ruleId ? { ...r, ...updated } : r)));
+        addAuditLog('BẬT_TẮT_QUY_TẮC_GIÁ', 'PricingRule', ruleId, `Đổi trạng thái ${target.name} sang ${nextActive}`);
+        return;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái biểu giá.');
+        return;
+      }
+    }
+
+    setPricingRules((prev) => prev.map((r) => (r.id === ruleId ? { ...r, is_active: nextActive } : r)));
+    addAuditLog('BẬT_TẮT_QUY_TẮC_GIÁ', 'PricingRule', ruleId, `Đổi trạng thái ${target.name} sang ${nextActive}`);
   };
 
   // Handlers for Sessions & Invoices
@@ -342,7 +611,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     addAuditLog('ĐÓNG_PHIÊN_THỦ_CÔNG', 'ParkingSession', sessionId, `Admin đóng phiên ${targetSession.session_code}`);
   };
 
-  // ── Duyệt / Từ chối đặt trước ──────────────────────────────────────────────
+  // ── Hủy đặt trước ──────────────────────────────────────────────────────────
 
   // Đồng bộ thay đổi lượt đặt chỗ sang app khách hàng (kho sp_customer_reservations)
   const syncReservationToCustomer = (res: Reservation) => {
@@ -358,66 +627,6 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     }
   };
 
-  const handleApproveReservation = (reservationId: string) => {
-    const target = reservations.find((r) => r.id === reservationId);
-    if (!target) return;
-
-    // 1. Đặt chỗ chuyển sang ĐÃ XÁC NHẬN → cấp hiệu lực cho mã QR vào cổng
-    const approved: Reservation = { ...target, status: 'CONFIRMED' };
-    setReservations((prev) => prev.map((r) => (r.id === reservationId ? approved : r)));
-
-    // 2. Ô đỗ chuyển từ ĐANG XÁC NHẬN (PENDING) sang ĐÃ XÁC NHẬN (CONFIRMED) — giữ ô cho xe
-    if (target.slot_id) {
-      setSlots((prev) =>
-        prev.map((s) =>
-          s.id === target.slot_id && (s.status === 'PENDING' || s.status === 'CONFIRMED')
-            ? { ...s, status: 'CONFIRMED', current_plate_number: target.plate_number }
-            : s
-        )
-      );
-    }
-
-    // 3. Đồng bộ sang app khách hàng để khách lấy được QR vào cổng
-    syncReservationToCustomer(approved);
-
-    addAuditLog(
-      'DUYET_DAT_TRUOC',
-      'Reservation',
-      reservationId,
-      `Duyệt đặt chỗ ${target.reservation_code} → Ô ${target.slot_code} chuyển ĐÃ XÁC NHẬN`
-    );
-  };
-
-  const handleRejectReservation = (reservationId: string) => {
-    const target = reservations.find((r) => r.id === reservationId);
-    if (!target) return;
-
-    // 1. Đặt chỗ bị từ chối → hủy
-    const rejected: Reservation = { ...target, status: 'CANCELLED', cancellation_reason: 'Nhân viên từ chối yêu cầu' };
-    setReservations((prev) => prev.map((r) => (r.id === reservationId ? rejected : r)));
-
-    // 2. Giải phóng ô đỗ đang giữ chỗ
-    if (target.slot_id) {
-      setSlots((prev) =>
-        prev.map((s) =>
-          s.id === target.slot_id && (s.status === 'PENDING' || s.status === 'CONFIRMED')
-            ? { ...s, status: 'AVAILABLE', current_plate_number: undefined }
-            : s
-        )
-      );
-    }
-
-    // 3. Đồng bộ sang app khách hàng
-    syncReservationToCustomer(rejected);
-
-    addAuditLog(
-      'TU_CHOI_DAT_TRUOC',
-      'Reservation',
-      reservationId,
-      `Từ chối đặt chỗ ${target.reservation_code} → Giải phóng ô ${target.slot_code}`
-    );
-  };
-
   const handleCancelReservation = (reservationId: string) => {
     const target = reservations.find((r) => r.id === reservationId);
     const cancelled: Reservation | undefined = target
@@ -426,11 +635,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     setReservations((prev) =>
       prev.map((r) => (r.id === reservationId ? { ...r, status: 'CANCELLED' } : r))
     );
-    // Giải phóng ô đỗ đang giữ chỗ (ĐANG XÁC NHẬN hoặc ĐÃ XÁC NHẬN)
+    // Giải phóng ô đỗ đang giữ chỗ cho lượt đặt trước
     if (target?.slot_id) {
       setSlots((prev) =>
         prev.map((slot) =>
-          slot.id === target.slot_id && (slot.status === 'PENDING' || slot.status === 'CONFIRMED')
+          slot.id === target.slot_id && slot.status === 'RESERVED'
             ? { ...slot, status: 'AVAILABLE', current_plate_number: undefined }
             : slot
         )
@@ -440,16 +649,30 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     addAuditLog('HỦY_ĐẶT_CHỖ', 'Reservation', reservationId, `Hủy yêu cầu đặt chỗ ${target?.reservation_code}`);
   };
 
-  const handleMarkInvoiceAsPaid = (invoiceId: string, method: 'CASH' | 'MOCK_QR' | 'MOCK_VNPAY') => {
+  const handleMarkInvoiceAsPaid = async (invoiceId: string, method: 'CASH' | 'MOCK_QR' | 'MOCK_VNPAY') => {
+    let txnRef = 'TXN-' + method + '-' + Date.now().toString().slice(-8);
+    let paidAt = new Date().toISOString();
+
+    if (apiClient.hasRealToken()) {
+      try {
+        const payment = await apiClient.payInvoice(invoiceId, method);
+        txnRef = payment.transaction_ref || txnRef;
+        paidAt = payment.paid_at || paidAt;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Thanh toán hóa đơn không thành công.');
+        return;
+      }
+    }
+
     setInvoices((prev) =>
       prev.map((inv) => {
         if (inv.id === invoiceId) {
           return {
             ...inv,
             status: 'PAID',
-            paid_at: new Date().toISOString(),
+            paid_at: paidAt,
             payment_method: method,
-            transaction_ref: 'TXN-' + method + '-' + Date.now().toString().slice(-8),
+            transaction_ref: txnRef,
           };
         }
         return inv;
@@ -458,11 +681,43 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     addAuditLog('THANH_TOÁN_HÓA_ĐƠN', 'Invoice', invoiceId, `Xác nhận thanh toán ${method} cho hóa đơn`);
   };
 
-  const handleMockRefund = (invoiceId: string) => {
+  const handleApplyInvoiceDiscount = async (invoiceId: string, discountAmount: number, reason?: string) => {
+    const target = invoices.find((inv) => inv.id === invoiceId);
+    if (!target) return;
+    if (discountAmount < 0) {
+      alert('Số tiền giảm giá không được âm.');
+      return;
+    }
+    if (discountAmount > target.subtotal) {
+      alert('Số tiền giảm giá không được lớn hơn tiền gốc.');
+      return;
+    }
+
+    let finalDiscount = discountAmount;
+
+    if (apiClient.hasRealToken()) {
+      try {
+        const updated = await apiClient.applyInvoiceDiscount(invoiceId, discountAmount, reason);
+        finalDiscount = Number(updated.discount);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Áp dụng giảm giá không thành công.');
+        return;
+      }
+    }
+
     setInvoices((prev) =>
-      prev.map((inv) => (inv.id === invoiceId ? { ...inv, status: 'CANCELLED' } : inv))
+      prev.map((inv) =>
+        inv.id === invoiceId
+          ? { ...inv, discount: finalDiscount, total_amount: Math.max(0, inv.subtotal - finalDiscount) }
+          : inv
+      )
     );
-    addAuditLog('HOÀN_TIỀN_MOCK', 'Invoice', invoiceId, 'Mô phỏng hoàn tiền hóa đơn');
+    addAuditLog(
+      'ÁP_DỤNG_GIẢM_GIÁ',
+      'Invoice',
+      invoiceId,
+      `Áp dụng giảm giá ${finalDiscount.toLocaleString('vi-VN')}đ${reason ? ` — lý do: ${reason}` : ''}`
+    );
   };
 
   // ── QR Gate Check-In (Staff Console) ───────────────────────────────────────
@@ -498,7 +753,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     }
   };
 
-  const handleQRCheckIn = ({
+  const handleQRCheckIn = async ({
     reservation,
     slot,
     plateNumber,
@@ -509,17 +764,38 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     plateNumber: string;
     isWalkin: boolean;
   }) => {
-    const sessionCode =
+    let sessionCode =
       'SES-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
-    const sessionId = 'ses-gate-' + Date.now();
+    let sessionId = 'ses-gate-' + Date.now();
+    let entryAt = new Date().toISOString();
+
+    const matchedVehicle =
+      vehicles.find((v) => v.id === reservation?.vehicle_id) ||
+      vehicles.find((v) => v.plate_number.toUpperCase() === plateNumber.toUpperCase());
+
+    if (apiClient.hasRealToken() && matchedVehicle) {
+      try {
+        const created = await apiClient.checkIn({
+          vehicle_id: matchedVehicle.id,
+          slot_id: slot.id,
+          reservation_id: reservation?.id,
+        });
+        sessionCode = created.session_code;
+        sessionId = created.id;
+        entryAt = created.entry_at;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Check-in thất bại.');
+        return;
+      }
+    }
 
     const newSession: ParkingSession = {
       id: sessionId,
       session_code: sessionCode,
-      vehicle_id: reservation?.vehicle_id || 'veh-walkin',
+      vehicle_id: reservation?.vehicle_id || matchedVehicle?.id || 'veh-walkin',
       slot_id: slot.id,
       reservation_id: reservation?.id,
-      entry_at: new Date().toISOString(),
+      entry_at: entryAt,
       status: 'OPEN',
       plate_number: plateNumber,
       slot_code: slot.code,
@@ -557,7 +833,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   };
 
   // ── QR Gate Check-Out (Staff Console) ──────────────────────────────────────
-  const handleQRCheckOut = ({
+  const handleQRCheckOut = async ({
     session,
     fee,
   }: {
@@ -565,38 +841,59 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     fee: number;
   }) => {
     const now = new Date();
+    let apiInvoice: Invoice | null = null;
+
+    if (apiClient.hasRealToken()) {
+      try {
+        apiInvoice = await apiClient.checkOut(session.id);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Check-out thất bại.');
+        return;
+      }
+    }
+
     const entryMs = new Date(session.entry_at).getTime();
-    const durationMin = Math.max(1, Math.floor((now.getTime() - entryMs) / 60000));
+    const durationMin = apiInvoice?.duration_minutes ?? Math.max(1, Math.floor((now.getTime() - entryMs) / 60000));
     const invCode =
+      apiInvoice?.invoice_code ||
       'INV-' + now.toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
-    const invoiceId = 'inv-gate-' + Date.now();
+    const invoiceId = apiInvoice?.id || 'inv-gate-' + Date.now();
 
     const matchingRule = pricingRules.find((r) => r.vehicle_type === session.vehicle_type);
 
     // 1. Create invoice
-    const newInvoice: Invoice = {
-      id: invoiceId,
-      invoice_code: invCode,
-      session_id: session.id,
-      pricing_rule_id: matchingRule?.id,
-      pricing_snapshot: {
-        rule: matchingRule?.name || 'Biểu giá mặc định',
-        rate: matchingRule?.rate || 20000,
-        grace_period_minutes: matchingRule?.grace_period_minutes || 15,
-        duration_minutes: durationMin,
-      },
-      duration_minutes: durationMin,
-      subtotal: fee,
-      discount: 0,
-      total_amount: fee,
-      status: 'PAID',
-      issued_at: now.toISOString(),
-      paid_at: now.toISOString(),
-      plate_number: session.plate_number,
-      session_code: session.session_code,
-      payment_method: 'CASH',
-      transaction_ref: 'TXN-GATE-' + Date.now().toString().slice(-8),
-    };
+    const newInvoice: Invoice = apiInvoice
+      ? {
+          ...apiInvoice,
+          total_amount: Number(apiInvoice.total_amount),
+          subtotal: Number(apiInvoice.subtotal),
+          discount: Number(apiInvoice.discount),
+          plate_number: session.plate_number,
+          session_code: session.session_code,
+        }
+      : {
+          id: invoiceId,
+          invoice_code: invCode,
+          session_id: session.id,
+          pricing_rule_id: matchingRule?.id,
+          pricing_snapshot: {
+            rule: matchingRule?.name || 'Biểu giá mặc định',
+            rate: matchingRule?.rate || 20000,
+            grace_period_minutes: matchingRule?.grace_period_minutes || 15,
+            duration_minutes: durationMin,
+          },
+          duration_minutes: durationMin,
+          subtotal: fee,
+          discount: 0,
+          total_amount: fee,
+          status: 'PAID',
+          issued_at: now.toISOString(),
+          paid_at: now.toISOString(),
+          plate_number: session.plate_number,
+          session_code: session.session_code,
+          payment_method: 'CASH',
+          transaction_ref: 'TXN-GATE-' + Date.now().toString().slice(-8),
+        };
 
     setInvoices((prev) => [newInvoice, ...prev]);
 
@@ -733,11 +1030,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     alert('Đã khôi phục toàn bộ dữ liệu mẫu!');
   };
 
-  const getTabTitle = () => {
-    switch (activeTab) {
+  const getTabTitle = (tab: AdminTab) => {
+    switch (tab) {
       case 'dashboard': return 'Dashboard Tổng Quan';
       case 'gate': return 'Staff Gate Console — Cổng Vào / Ra';
-      case 'reservation_review': return 'Console Duyệt Đặt Trước';
       case 'lots': return 'Quản Lý Bãi Đỗ Xe';
       case 'floors_zones': return 'Quản Lý Tầng & Phân Khu';
       case 'slots': return 'Quản Lý Vị Trí Đỗ (Slots)';
@@ -757,7 +1053,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     <div className="min-h-screen bg-slate-50 flex">
       {/* Sidebar */}
       <AdminSidebar
-        activeTab={activeTab}
+        activeTab={allowedTab}
         onTabChange={setActiveTab}
         currentUser={currentUser}
         onLogout={onLogout}
@@ -769,7 +1065,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       <div className="flex-1 flex flex-col min-w-0 lg:pl-72">
         {/* Header */}
         <AdminHeader
-          currentTabTitle={getTabTitle()}
+          currentTabTitle={getTabTitle(allowedTab)}
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
           health={health}
           onRefreshData={onRefreshHealth}
@@ -779,7 +1075,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
         {/* Content Body */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {activeTab === 'dashboard' && (
+          {allowedTab === 'dashboard' && (
             <DashboardView
               slots={slots}
               sessions={sessions}
@@ -791,7 +1087,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             />
           )}
 
-          {activeTab === 'gate' && (
+          {allowedTab === 'gate' && (
             <StaffGateConsole
               slots={slots}
               reservations={reservations}
@@ -803,16 +1099,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             />
           )}
 
-          {activeTab === 'reservation_review' && (
-            <ReservationReviewConsole
-              reservations={reservations}
-              slots={slots}
-              onApprove={handleApproveReservation}
-              onReject={handleRejectReservation}
-            />
-          )}
-
-          {activeTab === 'lots' && (
+          {allowedTab === 'lots' && (
             <ParkingLotsView
               lots={lots}
               onAddLot={handleAddLot}
@@ -820,7 +1107,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             />
           )}
 
-          {activeTab === 'floors_zones' && (
+          {allowedTab === 'floors_zones' && (
             <FloorsZonesView
               floors={floors}
               zones={zones}
@@ -830,7 +1117,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             />
           )}
 
-          {activeTab === 'slots' && (
+          {allowedTab === 'slots' && (
             <ParkingSlotsView
               slots={slots}
               zones={zones}
@@ -839,7 +1126,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             />
           )}
 
-          {activeTab === 'vehicles' && (
+          {allowedTab === 'vehicles' && (
             <VehiclesView
               vehicles={vehicles}
               users={users}
@@ -847,7 +1134,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             />
           )}
 
-          {activeTab === 'users' && (
+          {allowedTab === 'users' && (
             <UsersView
               users={users}
               onAddUser={handleAddUser}
@@ -856,29 +1143,29 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             />
           )}
 
-          {activeTab === 'sessions' && (
+          {allowedTab === 'sessions' && (
             <SessionsView
               sessions={sessions}
               onForceCloseSession={handleForceCloseSession}
             />
           )}
 
-          {activeTab === 'reservations' && (
+          {allowedTab === 'reservations' && (
             <ReservationsView
               reservations={reservations}
               onCancelReservation={handleCancelReservation}
             />
           )}
 
-          {activeTab === 'payments' && (
+          {allowedTab === 'payments' && (
             <PaymentsView
               invoices={invoices}
               onMarkAsPaid={handleMarkInvoiceAsPaid}
-              onMockRefund={handleMockRefund}
+              onApplyDiscount={handleApplyInvoiceDiscount}
             />
           )}
 
-          {activeTab === 'pricing' && (
+          {allowedTab === 'pricing' && (
             <PricingRulesView
               rules={pricingRules}
               onAddRule={handleAddPricingRule}
@@ -886,22 +1173,21 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             />
           )}
 
-          {activeTab === 'reports' && (
+          {allowedTab === 'reports' && (
             <ReportsView
               invoices={invoices}
               sessions={sessions}
-              metrics={metrics}
             />
           )}
 
-          {activeTab === 'logs' && (
+          {allowedTab === 'logs' && (
             <AuditLogsView logs={auditLogs} />
           )}
 
-          {activeTab === 'settings' && (
+          {allowedTab === 'settings' && (
             <SettingsView
               settings={settings}
-              onUpdateSettings={setSettings}
+              onUpdateSettings={handleUpdateSettings}
               onResetSeedData={handleResetSeedData}
             />
           )}

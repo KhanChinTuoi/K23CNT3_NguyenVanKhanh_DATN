@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Car, CalendarClock, QrCode, CheckCircle2, Clock, 
+  Car, CalendarClock, QrCode, Clock, 
   MapPin, CircleDollarSign, ArrowRight, 
-  Compass, AlertCircle, Receipt
+  Compass, Receipt
 } from 'lucide-react';
 import { 
   ParkingSession, Reservation, Vehicle, ParkingSlot, 
@@ -22,7 +22,6 @@ interface CustomerHomeViewProps {
   onNavigateToReservations: () => void;
   onNavigateToInvoices: () => void;
   onOpenQRModal: (code: string, title: string, subtitle: string, kind?: QRKind) => void;
-  onPayNow: (invoiceId: string, method: 'MOCK_QR' | 'CASH' | 'MOCK_VNPAY') => void;
 }
 
 export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
@@ -38,7 +37,6 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
   onNavigateToReservations,
   onNavigateToInvoices,
   onOpenQRModal,
-  onPayNow,
 }) => {
   // Live Parking Timer
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
@@ -269,14 +267,8 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                 Đặt Chỗ Của Tôi
               </span>
               {upcomingReservation && (
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                    upcomingReservation.status === 'PENDING'
-                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                      : 'bg-sky-50 text-sky-700 border-sky-200'
-                  }`}
-                >
-                  {upcomingReservation.status === 'PENDING' ? 'Chờ duyệt' : 'Đã xác nhận'}
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold border bg-sky-50 text-sky-700 border-sky-200">
+                  Đã giữ chỗ
                 </span>
               )}
             </div>
@@ -296,50 +288,26 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                     <span className="text-slate-500">Biển số:</span>
                     <span className="font-mono font-bold text-slate-800">{upcomingReservation.plate_number || '30A-888.88'}</span>
                   </div>
-                  {upcomingReservation.status === 'PENDING' ? (
-                    <div className="flex justify-between pt-1 border-t border-amber-200/60">
-                      <span className="text-slate-500">Trạng thái:</span>
-                      <span className="font-bold text-amber-800">Chờ nhân viên duyệt tại quầy</span>
-                    </div>
-                  ) : (
-                    <div className="flex justify-between pt-1 border-t border-amber-200/60">
-                      <span className="text-slate-500">Trạng thái:</span>
-                      <span className="font-bold text-sky-800">Đã duyệt — sẵn sàng vào cổng</span>
-                    </div>
-                  )}
+                  <div className="flex justify-between pt-1 border-t border-amber-200/60">
+                    <span className="text-slate-500">Trạng thái:</span>
+                    <span className="font-bold text-sky-800">Đã giữ chỗ — sẵn sàng vào cổng</span>
+                  </div>
                 </div>
 
-                {upcomingReservation.status === 'PENDING' ? (
-                  <button
-                    onClick={() =>
-                      onOpenQRModal(
-                        upcomingReservation.confirm_code || upcomingReservation.reservation_code,
-                        `QR Xác Nhận Đặt Chỗ: ${upcomingReservation.reservation_code}`,
-                        `Ô đỗ chỉ định: ${upcomingReservation.slot_code} • Xuất trình tại quầy để duyệt`,
-                        'CONFIRM'
-                      )
-                    }
-                    className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg flex items-center justify-center space-x-1.5 transition cursor-pointer"
-                  >
-                    <QrCode className="w-3.5 h-3.5" />
-                    <span>QR Xác Nhận Đặt Chỗ</span>
-                  </button>
-                ) : (
-                  <button
-                    onClick={() =>
-                      onOpenQRModal(
-                        upcomingReservation.entry_code || upcomingReservation.reservation_code,
-                        `QR Vào Cổng: ${upcomingReservation.reservation_code}`,
-                        `Ô đỗ chỉ định: ${upcomingReservation.slot_code} • Quét tại cổng vào để barrier tự mở`,
-                        'ENTRY'
-                      )
-                    }
-                    className="w-full py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg flex items-center justify-center space-x-1.5 transition cursor-pointer"
-                  >
-                    <QrCode className="w-3.5 h-3.5" />
-                    <span>QR Vào Cổng</span>
-                  </button>
-                )}
+                <button
+                  onClick={() =>
+                    onOpenQRModal(
+                      upcomingReservation.entry_code || upcomingReservation.reservation_code,
+                      `QR Vào Cổng: ${upcomingReservation.reservation_code}`,
+                      `Ô đỗ chỉ định: ${upcomingReservation.slot_code} • Quét tại cổng vào để barrier tự mở`,
+                      'ENTRY'
+                    )
+                  }
+                  className="w-full py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg flex items-center justify-center space-x-1.5 transition cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR Vào Cổng</span>
+                </button>
               </div>
             ) : (
               <div className="py-6 text-center text-xs text-slate-400 space-y-2">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, RefreshCw, Activity, Car, Sparkles, Bell } from 'lucide-react';
+import { Menu, RefreshCw, Activity, Car, Sparkles } from 'lucide-react';
 import { HealthStatus } from '../../types';
 
 interface AdminHeaderProps {

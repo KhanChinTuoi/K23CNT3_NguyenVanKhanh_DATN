@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Ticket, Search, Filter, Clock, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { ParkingSession } from '../../types';
 
 interface SessionsViewProps {

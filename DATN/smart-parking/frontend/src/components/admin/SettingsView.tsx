@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sliders, Save, CheckCircle2, RotateCcw, Download, ShieldCheck } from 'lucide-react';
+import { Save, CheckCircle2, RotateCcw, Download } from 'lucide-react';
 import { SystemSettings } from '../../types';
 
 interface SettingsViewProps {

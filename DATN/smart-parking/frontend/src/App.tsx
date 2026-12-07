@@ -4,6 +4,7 @@ import { HealthStatus, User } from './types';
 import { AdminLayout } from './components/admin/AdminLayout';
 import { CustomerLayout } from './components/customer/CustomerLayout';
 import { AuthScreen } from './components/auth/AuthScreen';
+import { ensureAllStoresSeeded } from './mock/storage';
 import { ArrowRight, User as UserIcon } from 'lucide-react';
 
 export default function App() {
@@ -16,6 +17,7 @@ export default function App() {
   });
 
   useEffect(() => {
+    ensureAllStoresSeeded();
     checkHealth();
   }, []);
 
@@ -41,19 +43,29 @@ export default function App() {
     setViewMode('LOGIN');
   };
 
+  // Chỉ tài khoản ADMIN mới được chuyển sang bảng điều khiển quản trị
+  const handleSwitchToAdmin = () => {
+    if (currentUser?.roles.some((r) => r.code === 'ADMIN')) {
+      setViewMode('ADMIN');
+    }
+  };
+
   // Nếu đang ở cổng quản trị và đã đăng nhập
   if (viewMode === 'ADMIN' && currentUser) {
+    const isAdmin = currentUser.roles.some((r) => r.code === 'ADMIN');
     return (
       <div className="relative">
         {/* Nút chuyển nhanh về màn hình đăng nhập / cổng khách hàng */}
         <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end space-y-2">
-          <button
-            onClick={() => setViewMode('CUSTOMER')}
-            className="flex items-center space-x-2 px-3.5 py-2 bg-emerald-600/90 hover:bg-emerald-700 text-white text-xs font-semibold rounded-full shadow-lg border border-emerald-500 backdrop-blur-sm transition cursor-pointer"
-          >
-            <UserIcon className="w-3.5 h-3.5" />
-            <span>Xem Customer Portal</span>
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => setViewMode('CUSTOMER')}
+              className="flex items-center space-x-2 px-3.5 py-2 bg-emerald-600/90 hover:bg-emerald-700 text-white text-xs font-semibold rounded-full shadow-lg border border-emerald-500 backdrop-blur-sm transition cursor-pointer"
+            >
+              <UserIcon className="w-3.5 h-3.5" />
+              <span>Xem Customer Portal</span>
+            </button>
+          )}
           <button
             onClick={() => setViewMode('LOGIN')}
             className="flex items-center space-x-2 px-3.5 py-2 bg-slate-900/90 hover:bg-slate-950 text-white text-xs font-semibold rounded-full shadow-lg border border-slate-700 backdrop-blur-sm transition cursor-pointer"
@@ -74,12 +86,12 @@ export default function App() {
   }
 
   // Nếu đang ở cổng khách hàng
-  if (viewMode === 'CUSTOMER') {
+  if (viewMode === 'CUSTOMER' && currentUser) {
     return (
       <CustomerLayout
-        currentUser={currentUser || undefined}
+        currentUser={currentUser}
         onLogout={handleLogout}
-        onSwitchToAdmin={() => setViewMode('ADMIN')}
+        onSwitchToAdmin={handleSwitchToAdmin}
       />
     );
   }

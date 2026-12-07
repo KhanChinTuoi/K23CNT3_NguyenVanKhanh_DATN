@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileClock, Search, Filter, ShieldAlert, ArrowRight } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { AuditLog } from '../../types';
 
 interface AuditLogsViewProps {
@@ -8,7 +8,7 @@ interface AuditLogsViewProps {
 
 export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ logs }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [actionFilter, setActionFilter] = useState<string>('ALL');
+  const [actionFilter] = useState<string>('ALL');
 
   const filteredLogs = logs.filter((l) => {
     const matchSearch =

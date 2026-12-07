@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -12,236 +12,40 @@ import { CustomerPricingView } from './CustomerPricingView';
 
 import {
   User, Vehicle, ParkingSlot, ParkingSession,
-  Reservation, Invoice, PricingRule, VehicleType, VehicleStateInfo, QRKind,
+  Reservation, Invoice, PricingRule, VehicleStateInfo, QRKind, AppNotification,
+  SystemSettings,
 } from '../../types';
 
-// Seed đặt chỗ gốc của hệ thống (dùng chung với Staff/Admin) để đồng bộ kho dữ liệu
-import { initialReservations } from '../../mock/adminMockData';
+// Dữ liệu mẫu & bộ nhớ dùng chung với Admin/Staff để đồng bộ và lưu khi login/logout
+import {
+  initialUsers,
+  initialVehicles,
+  initialSlots,
+  initialSessions,
+  initialReservations,
+  initialInvoices,
+  initialPricingRules,
+  initialSystemSettings,
+} from '../../mock/adminMockData';
+import { STORAGE_KEYS, readOrSeed, writeStore } from '../../mock/storage';
+import { apiClient } from '../../api/client';
+import {
+  enrichInvoices,
+  enrichReservations,
+  enrichSessions,
+  normalizeBackendSlots,
+} from '../../api/syncHelpers';
 
-// ─── Seed Data ────────────────────────────────────────────────────────────────
+const DEFAULT_CUSTOMER_USER: User = initialUsers.find((u) => u.email === 'customer01@gmail.com') || initialUsers[2];
 
-const CUSTOMER_USER: User = {
-  id: 'usr-cust-01',
-  email: 'customer01@gmail.com',
-  full_name: 'Lê Minh Khách Hàng',
-  phone_number: '0912345678',
-  status: 'ACTIVE',
-  roles: [{ id: 3, code: 'CUSTOMER', name: 'Khách hàng' }],
-  created_at: '2024-01-15T07:00:00Z',
+const formatVND = (amount: number): string =>
+  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
+
+const PAYMENT_LABEL: Record<string, string> = {
+  CASH: 'tiền mặt',
+  MOCK_QR: 'QR MoMo demo',
+  MOCK_VNPAY: 'VNPay demo',
 };
-
-const SEED_VEHICLES: Vehicle[] = [
-  {
-    id: 'veh-001',
-    user_id: 'usr-cust-01',
-    plate_number: '30A-888.88',
-    plate_normalized: '30A88888',
-    type: 'CAR_4_SEAT',
-    brand_model: 'Mazda 3 Sedan',
-    color: 'Trắng ngọc trai',
-    owner_name: 'Lê Minh Khách Hàng',
-    owner_email: 'customer01@gmail.com',
-    created_at: '2024-01-15T07:00:00Z',
-  },
-  {
-    id: 'veh-002',
-    user_id: 'usr-cust-01',
-    plate_number: '29V1-678.90',
-    plate_normalized: '29V167890',
-    type: 'MOTORBIKE',
-    brand_model: 'Honda SH 160i',
-    color: 'Xanh navy',
-    owner_name: 'Lê Minh Khách Hàng',
-    owner_email: 'customer01@gmail.com',
-    created_at: '2024-01-15T07:00:00Z',
-  },
-];
-
-const SEED_PRICING_RULES: PricingRule[] = [
-  {
-    id: 'pr-01', parking_lot_id: 'lot-01', name: 'Xe máy giờ hành chính',
-    vehicle_type: 'MOTORBIKE', calculation_type: 'HOURLY',
-    rate: 5000, block_minutes: 60, grace_period_minutes: 15,
-    min_fee: 5000, max_fee_per_day: 50000,
-    effective_from: '2025-01-01T00:00:00Z', is_active: true,
-  },
-  {
-    id: 'pr-02', parking_lot_id: 'lot-01', name: 'Ô tô 4 chỗ giờ hành chính',
-    vehicle_type: 'CAR_4_SEAT', calculation_type: 'HOURLY',
-    rate: 20000, block_minutes: 60, grace_period_minutes: 15,
-    min_fee: 20000, max_fee_per_day: 180000,
-    effective_from: '2025-01-01T00:00:00Z', is_active: true,
-  },
-  {
-    id: 'pr-03', parking_lot_id: 'lot-01', name: 'Ô tô 7 chỗ giờ hành chính',
-    vehicle_type: 'CAR_7_SEAT', calculation_type: 'HOURLY',
-    rate: 25000, block_minutes: 60, grace_period_minutes: 15,
-    min_fee: 25000, max_fee_per_day: 220000,
-    effective_from: '2025-01-01T00:00:00Z', is_active: true,
-  },
-];
-
-// Generate demo slot grid (B1: A01-A20, B01-B20; B2: C01-C20, D01-D20)
-function generateSlots(): ParkingSlot[] {
-  const stored = localStorage.getItem('sp_admin_slots');
-  if (stored) {
-    try { return JSON.parse(stored) as ParkingSlot[]; } catch { /* ignore */ }
-  }
-
-  const slots: ParkingSlot[] = [];
-  const zones = [
-    { prefix: 'A', zoneId: 'zone-A', zoneName: 'Khu A', floorName: 'Tầng Hầm B1', type: 'CAR_4_SEAT' as VehicleType, count: 10 },
-    { prefix: 'B', zoneId: 'zone-B', zoneName: 'Khu B', floorName: 'Tầng Hầm B1', type: 'MOTORBIKE' as VehicleType, count: 15 },
-    { prefix: 'C', zoneId: 'zone-C', zoneName: 'Khu C', floorName: 'Tầng Hầm B2', type: 'CAR_4_SEAT' as VehicleType, count: 10 },
-    { prefix: 'D', zoneId: 'zone-D', zoneName: 'Khu D', floorName: 'Tầng Hầm B2', type: 'CAR_7_SEAT' as VehicleType, count: 8 },
-  ];
-
-  zones.forEach(({ prefix, zoneId, zoneName, floorName, type, count }) => {
-    for (let i = 1; i <= count; i++) {
-      const statusRng = Math.random();
-      const status: ParkingSlot['status'] =
-        statusRng < 0.45 ? 'AVAILABLE'
-        : statusRng < 0.68 ? 'OCCUPIED'
-        : statusRng < 0.80 ? 'PENDING'
-        : statusRng < 0.90 ? 'CONFIRMED'
-        : 'MAINTENANCE';
-      slots.push({
-        id: `slot-${prefix}${i.toString().padStart(2, '0')}`,
-        zone_id: zoneId,
-        code: `${prefix}${i.toString().padStart(2, '0')}`,
-        vehicle_type: type,
-        status,
-        zone_name: zoneName,
-        floor_name: floorName,
-      });
-    }
-  });
-  return slots;
-}
-
-function generateActiveSession(vehicles: Vehicle[]): ParkingSession | null {
-  const stored = localStorage.getItem('sp_customer_active_session');
-  if (stored === 'null') return null;
-  if (stored) {
-    try { return JSON.parse(stored) as ParkingSession; } catch { /* ignore */ }
-  }
-  // Default: mock an active session started 70 minutes ago
-  const entryTime = new Date(Date.now() - 70 * 60 * 1000).toISOString();
-  return {
-    id: 'sess-demo-01',
-    session_code: 'SES-20250108-001',
-    vehicle_id: vehicles[0]?.id || 'veh-001',
-    slot_id: 'slot-A03',
-    entry_at: entryTime,
-    status: 'OPEN',
-    plate_number: vehicles[0]?.plate_number || '30A-888.88',
-    slot_code: 'A03',
-    vehicle_type: 'CAR_4_SEAT',
-  };
-}
-
-function generateUpcomingReservation(vehicles: Vehicle[]): Reservation | null {
-  const stored = localStorage.getItem('sp_customer_upcoming_res');
-  if (stored === 'null') return null;
-  if (stored) {
-    try { return JSON.parse(stored) as Reservation; } catch { /* ignore */ }
-  }
-  const startAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
-  const endAt = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
-  return {
-    id: 'rsv-demo-01',
-    reservation_code: 'RSV-20250108-001',
-    user_id: 'usr-cust-01',
-    vehicle_id: vehicles[1]?.id || 'veh-002',
-    slot_id: 'slot-B05',
-    start_at: startAt,
-    end_at: endAt,
-    check_in_deadline: new Date(new Date(startAt).getTime() + 15 * 60 * 1000).toISOString(),
-    status: 'CONFIRMED',
-    plate_number: vehicles[1]?.plate_number || '29V1-678.90',
-    slot_code: 'B05',
-    created_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
-  };
-}
-
-function generateReservations(vehicles: Vehicle[]): Reservation[] {
-  const stored = localStorage.getItem('sp_customer_reservations');
-  if (stored) {
-    try { return JSON.parse(stored) as Reservation[]; } catch { /* ignore */ }
-  }
-  const upcoming = generateUpcomingReservation(vehicles);
-  const base: Reservation[] = [
-    {
-      id: 'rsv-hist-01',
-      reservation_code: 'RSV-20250105-003',
-      user_id: 'usr-cust-01',
-      vehicle_id: vehicles[0]?.id,
-      slot_id: 'slot-A07',
-      start_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-      end_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 + 2 * 60 * 60 * 1000).toISOString(),
-      status: 'CHECKED_IN',
-      plate_number: vehicles[0]?.plate_number,
-      slot_code: 'A07',
-      created_at: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'rsv-hist-02',
-      reservation_code: 'RSV-20250103-001',
-      user_id: 'usr-cust-01',
-      vehicle_id: vehicles[1]?.id,
-      slot_id: 'slot-B10',
-      start_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-      end_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000 + 1 * 60 * 60 * 1000).toISOString(),
-      status: 'CANCELLED',
-      cancellation_reason: 'Khách hàng chủ động hủy',
-      plate_number: vehicles[1]?.plate_number,
-      slot_code: 'B10',
-      created_at: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
-  if (upcoming) base.unshift(upcoming);
-  return base;
-}
-
-function generateInvoices(vehicles: Vehicle[]): Invoice[] {
-  const stored = localStorage.getItem('sp_customer_invoices');
-  if (stored) {
-    try { return JSON.parse(stored) as Invoice[]; } catch { /* ignore */ }
-  }
-  return [
-    {
-      id: 'inv-cust-01',
-      invoice_code: 'INV-20250105-001',
-      session_id: 'sess-hist-01',
-      pricing_snapshot: { rate: 20000, vehicle_type: 'CAR_4_SEAT' },
-      duration_minutes: 95,
-      subtotal: 40000,
-      discount: 0,
-      total_amount: 40000,
-      status: 'UNPAID',
-      issued_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-      plate_number: vehicles[0]?.plate_number,
-      session_code: 'SES-20250105-001',
-    },
-    {
-      id: 'inv-cust-02',
-      invoice_code: 'INV-20250103-002',
-      session_id: 'sess-hist-02',
-      pricing_snapshot: { rate: 5000, vehicle_type: 'MOTORBIKE' },
-      duration_minutes: 185,
-      subtotal: 15000,
-      discount: 0,
-      total_amount: 15000,
-      status: 'PAID',
-      issued_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-      paid_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000 + 10 * 60 * 1000).toISOString(),
-      payment_method: 'MOCK_QR',
-      transaction_ref: 'TXN-MOMO-7729',
-      plate_number: vehicles[1]?.plate_number,
-      session_code: 'SES-20250103-002',
-    },
-  ];
-}
 
 // ─── QR Modal (3 loại: xác nhận đặt chỗ / vào cổng / ra cổng) ───────────────────
 
@@ -261,18 +65,6 @@ const QR_META: Record<QRKind, {
   buttonClass: string;
   steps: string[];
 }> = {
-  CONFIRM: {
-    badge: 'QR XÁC NHẬN ĐẶT CHỖ',
-    badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
-    boxClass: 'border-amber-500',
-    codeClass: 'text-amber-800',
-    buttonClass: 'bg-amber-600 hover:bg-amber-700',
-    steps: [
-      'Mã này dùng để nhân viên duyệt yêu cầu đặt chỗ của bạn.',
-      'Xuất trình tại quầy để ô đỗ chuyển sang trạng thái ĐÃ XÁC NHẬN.',
-      'Sau khi duyệt, mã QR vào cổng sẽ xuất hiện trong mục "Xe của tôi".',
-    ],
-  },
   ENTRY: {
     badge: 'QR VÀO CỔNG',
     badgeClass: 'bg-sky-100 text-sky-800 border-sky-300',
@@ -280,7 +72,7 @@ const QR_META: Record<QRKind, {
     codeClass: 'text-sky-800',
     buttonClass: 'bg-sky-600 hover:bg-sky-700',
     steps: [
-      'Chỉ hợp lệ khi đặt chỗ đã được nhân viên duyệt tại quầy.',
+      'Đặt chỗ của bạn đã tự động có hiệu lực khi đặt thành công.',
       'Hướng mã về máy quét tại barrier cổng VÀO để mở cổng.',
       'Sau khi qua cổng, ô đỗ chuyển sang trạng thái ĐÃ CÓ XE.',
     ],
@@ -342,7 +134,7 @@ const QRModal: React.FC<{ state: QRModalState; onClose: () => void }> = ({ state
               {state.code}
             </p>
             <p className="text-xs text-slate-500">
-              {state.kind === 'CONFIRM' ? 'Xuất trình tại quầy để duyệt' : 'Xuất trình tại barrier cổng vào/ra'}
+              Xuất trình tại barrier cổng vào/ra
             </p>
           </div>
 
@@ -375,44 +167,177 @@ interface CustomerLayoutProps {
 }
 
 export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
-  currentUser = CUSTOMER_USER,
+  currentUser = DEFAULT_CUSTOMER_USER,
   onLogout,
   onSwitchToAdmin,
 }) => {
   // ── Tab state ──────────────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState<CustomerTab>('home');
 
-  // ── Core state from localStorage ──────────────────────────────────────────
-  const [vehicles, setVehicles] = useState<Vehicle[]>(() => {
+  // ── Kho dữ liệu dùng chung từ localStorage (giữ nguyên khi login/logout) ──
+  const [allVehicles, setAllVehicles] = useState<Vehicle[]>(() =>
+    readOrSeed(STORAGE_KEYS.VEHICLES, initialVehicles)
+  );
+  const [slots, setSlots] = useState<ParkingSlot[]>(() =>
+    readOrSeed(STORAGE_KEYS.SLOTS, initialSlots)
+  );
+  const [allSessions, setAllSessions] = useState<ParkingSession[]>(() =>
+    readOrSeed(STORAGE_KEYS.SESSIONS, initialSessions)
+  );
+  const [allReservations, setAllReservations] = useState<Reservation[]>(() =>
+    readOrSeed(STORAGE_KEYS.RESERVATIONS, initialReservations)
+  );
+  const [allInvoices, setAllInvoices] = useState<Invoice[]>(() =>
+    readOrSeed(STORAGE_KEYS.INVOICES, initialInvoices)
+  );
+  const [pricingRules] = useState<PricingRule[]>(() =>
+    readOrSeed(STORAGE_KEYS.PRICING, initialPricingRules)
+  );
+
+  // Cấu hình hệ thống (ân hạn check-in, giới hạn đặt trước) — dùng chung với Admin qua localStorage
+  const [systemSettings, setSystemSettings] = useState<SystemSettings>(() => {
     try {
-      const s = localStorage.getItem('sp_customer_vehicles');
-      return s ? JSON.parse(s) : SEED_VEHICLES;
-    } catch { return SEED_VEHICLES; }
+      const saved = localStorage.getItem('sp_admin_settings');
+      return saved ? (JSON.parse(saved) as SystemSettings) : initialSystemSettings;
+    } catch {
+      return initialSystemSettings;
+    }
   });
 
-  const [slots, setSlots] = useState<ParkingSlot[]>(() => generateSlots());
+  // Đồng bộ dữ liệu thật từ Backend API khi đăng nhập bằng JWT hợp lệ
+  useEffect(() => {
+    if (!apiClient.hasRealToken()) return;
+    let cancelled = false;
 
-  const [activeSession] = useState<ParkingSession | null>(() =>
-    generateActiveSession(SEED_VEHICLES)
+    const syncFromBackend = async () => {
+      try {
+        const lots = await apiClient.getParkingLots();
+        const primaryLotId = lots[0]?.id;
+
+        const [slotsRes, vehiclesRes, reservationsRes, sessionsRes, invoicesRes, settingsRes] =
+          await Promise.allSettled([
+            primaryLotId ? apiClient.getSlotsByLot(primaryLotId) : Promise.resolve([]),
+            apiClient.getVehicles(),
+            apiClient.getReservations(),
+            apiClient.getSessions(),
+            apiClient.getInvoices(),
+            apiClient.getSystemSettings(),
+          ]);
+
+        if (cancelled) return;
+
+        const nextSlots =
+          slotsRes.status === 'fulfilled' && slotsRes.value.length > 0
+            ? normalizeBackendSlots(slotsRes.value)
+            : slots;
+        if (slotsRes.status === 'fulfilled' && slotsRes.value.length > 0) {
+          setSlots(nextSlots);
+          writeStore(STORAGE_KEYS.SLOTS, nextSlots);
+        }
+
+        const nextVehicles =
+          vehiclesRes.status === 'fulfilled' ? vehiclesRes.value : allVehicles;
+        if (vehiclesRes.status === 'fulfilled') {
+          setAllVehicles((prev) => {
+            const others = prev.filter((v) => v.user_id !== currentUser.id);
+            const merged = [...nextVehicles, ...others];
+            writeStore(STORAGE_KEYS.VEHICLES, merged);
+            return merged;
+          });
+        }
+
+        if (reservationsRes.status === 'fulfilled') {
+          const enriched = enrichReservations(reservationsRes.value, nextVehicles, nextSlots);
+          setAllReservations((prev) => {
+            const others = prev.filter((r) => r.user_id !== currentUser.id);
+            const merged = [...enriched, ...others];
+            writeStore(STORAGE_KEYS.RESERVATIONS, merged);
+            return merged;
+          });
+        }
+
+        const nextSessions =
+          sessionsRes.status === 'fulfilled'
+            ? enrichSessions(sessionsRes.value, nextVehicles, nextSlots)
+            : allSessions;
+        if (sessionsRes.status === 'fulfilled') {
+          setAllSessions(nextSessions);
+          writeStore(STORAGE_KEYS.SESSIONS, nextSessions);
+        }
+
+        if (invoicesRes.status === 'fulfilled') {
+          const enrichedInv = enrichInvoices(invoicesRes.value, nextSessions, nextVehicles);
+          setAllInvoices(enrichedInv);
+          writeStore(STORAGE_KEYS.INVOICES, enrichedInv);
+        }
+
+        if (settingsRes.status === 'fulfilled') {
+          setSystemSettings(settingsRes.value);
+          localStorage.setItem('sp_admin_settings', JSON.stringify(settingsRes.value));
+        }
+      } catch {
+        // Giữ nguyên dữ liệu cache localStorage nếu Backend tạm thời không phản hồi
+      }
+    };
+
+    syncFromBackend();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser.id]);
+
+  // Lọc dữ liệu thuộc về khách hàng đang đăng nhập
+  const vehicles = useMemo(() => {
+    const emailLower = currentUser.email.trim().toLowerCase();
+    return allVehicles.filter(
+      (v) =>
+        v.user_id === currentUser.id ||
+        (v.owner_email && v.owner_email.trim().toLowerCase() === emailLower)
+    );
+  }, [allVehicles, currentUser.id, currentUser.email]);
+
+  const myVehicleIds = useMemo(() => new Set(vehicles.map((v) => v.id)), [vehicles]);
+
+  const reservations = useMemo(() => {
+    const nowMs = Date.now();
+    return allReservations
+      .filter((r) => r.user_id === currentUser.id || myVehicleIds.has(r.vehicle_id))
+      .map((r) => {
+        if (r.status !== 'CONFIRMED') return r;
+        // Đặt chỗ quá hạn check-in (hoặc đã qua giờ kết thúc) được coi là EXPIRED khi hiển thị.
+        const deadlineMs = r.check_in_deadline ? new Date(r.check_in_deadline).getTime() : null;
+        const expiredByDeadline = deadlineMs !== null && deadlineMs < nowMs;
+        const expiredByEnd = new Date(r.end_at).getTime() < nowMs;
+        return expiredByDeadline || expiredByEnd ? { ...r, status: 'EXPIRED' as const } : r;
+      });
+  }, [allReservations, currentUser.id, myVehicleIds]);
+
+  const activeSession = useMemo(
+    () =>
+      allSessions.find((s) => s.status === 'OPEN' && myVehicleIds.has(s.vehicle_id)) ||
+      null,
+    [allSessions, myVehicleIds]
   );
 
-  const [reservations, setReservations] = useState<Reservation[]>(() =>
-    generateReservations(SEED_VEHICLES)
-  );
-
-  const [invoices, setInvoices] = useState<Invoice[]>(() =>
-    generateInvoices(SEED_VEHICLES)
-  );
-
-  const [pricingRules] = useState<PricingRule[]>(SEED_PRICING_RULES);
+  const invoices = useMemo(() => {
+    const mySessionIds = new Set(
+      allSessions.filter((s) => myVehicleIds.has(s.vehicle_id)).map((s) => s.id)
+    );
+    const myPlates = new Set(vehicles.map((v) => v.plate_number));
+    return allInvoices.filter(
+      (inv) =>
+        mySessionIds.has(inv.session_id) ||
+        (inv.plate_number ? myPlates.has(inv.plate_number) : false)
+    );
+  }, [allInvoices, allSessions, myVehicleIds, vehicles]);
 
   // ── QR Modal state ─────────────────────────────────────────────────────────
   const [qrModal, setQRModal] = useState<QRModalState>({
-    isOpen: false, code: '', title: '', subtitle: '', kind: 'CONFIRM',
+    isOpen: false, code: '', title: '', subtitle: '', kind: 'ENTRY',
   });
 
   const handleOpenQRModal = useCallback(
-    (code: string, title: string, subtitle: string, kind: QRKind = 'CONFIRM') => {
+    (code: string, title: string, subtitle: string, kind: QRKind = 'ENTRY') => {
       setQRModal({ isOpen: true, code, title, subtitle, kind });
     },
     []
@@ -423,46 +348,67 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
   }, []);
 
   // ── Vehicles handlers ──────────────────────────────────────────────────────
-  const handleAddVehicle = useCallback((newVehicle: Omit<Vehicle, 'id' | 'created_at'>) => {
+  const handleAddVehicle = useCallback(async (newVehicle: Omit<Vehicle, 'id' | 'created_at'>) => {
+    if (apiClient.hasRealToken()) {
+      try {
+        const created = await apiClient.createVehicle({
+          plate_number: newVehicle.plate_number,
+          type: newVehicle.type,
+          brand_model: newVehicle.brand_model,
+          color: newVehicle.color,
+        });
+        const enriched: Vehicle = {
+          ...created,
+          owner_name: currentUser.full_name,
+          owner_email: currentUser.email,
+        };
+        setAllVehicles((prev) => {
+          const updated = [enriched, ...prev];
+          writeStore(STORAGE_KEYS.VEHICLES, updated);
+          return updated;
+        });
+        return;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể đăng ký phương tiện.');
+        return;
+      }
+    }
+
     const v: Vehicle = {
       ...newVehicle,
+      user_id: currentUser.id,
+      owner_name: currentUser.full_name,
+      owner_email: currentUser.email,
       id: `veh-${Date.now()}`,
       created_at: new Date().toISOString(),
     };
-    setVehicles((prev) => {
-      const updated = [...prev, v];
-      localStorage.setItem('sp_customer_vehicles', JSON.stringify(updated));
+    setAllVehicles((prev) => {
+      const updated = [v, ...prev];
+      writeStore(STORAGE_KEYS.VEHICLES, updated);
       return updated;
     });
-  }, []);
+  }, [currentUser.id, currentUser.full_name, currentUser.email]);
 
-  const handleDeleteVehicle = useCallback((vehicleId: string) => {
-    setVehicles((prev) => {
+  const handleDeleteVehicle = useCallback(async (vehicleId: string) => {
+    if (apiClient.hasRealToken()) {
+      try {
+        await apiClient.deleteVehicle(vehicleId);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể xóa phương tiện.');
+        return;
+      }
+    }
+
+    setAllVehicles((prev) => {
       const updated = prev.filter((v) => v.id !== vehicleId);
-      localStorage.setItem('sp_customer_vehicles', JSON.stringify(updated));
+      writeStore(STORAGE_KEYS.VEHICLES, updated);
       return updated;
     });
   }, []);
 
   // ── Booking (Reservation) handlers ────────────────────────────────────────
-
-  // Đồng bộ một lượt đặt chỗ sang kho dữ liệu dùng chung (Staff/Admin đọc từ đây)
-  const writeSharedReservation = useCallback((res: Reservation) => {
-    try {
-      const raw = localStorage.getItem('sp_admin_reservations');
-      const list: Reservation[] = raw ? JSON.parse(raw) : initialReservations;
-      const idx = list.findIndex((r) => r.id === res.id);
-      if (idx >= 0) list[idx] = res;
-      else list.unshift(res);
-      localStorage.setItem('sp_admin_reservations', JSON.stringify(list));
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const handleConfirmBooking = useCallback((bookingData: {
+  const handleConfirmBooking = useCallback(async (bookingData: {
     reservation_code: string;
-    confirm_code: string;
     entry_code: string;
     slot_id: string;
     vehicle_id: string;
@@ -471,10 +417,32 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
     end_at: string;
     slot_code: string;
   }) => {
-    const newRes: Reservation = {
+    let createdFromApi: Reservation | null = null;
+
+    if (apiClient.hasRealToken()) {
+      try {
+        const res = await apiClient.createReservation({
+          vehicle_id: bookingData.vehicle_id,
+          slot_id: bookingData.slot_id,
+          start_at: bookingData.start_at,
+          end_at: bookingData.end_at,
+        });
+        createdFromApi = {
+          ...res,
+          entry_code: res.reservation_code,
+          user_name: currentUser.full_name,
+          plate_number: bookingData.plate_number,
+          slot_code: bookingData.slot_code,
+        };
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Đặt chỗ không thành công.');
+        return;
+      }
+    }
+
+    const newRes: Reservation = createdFromApi || {
       id: `rsv-${Date.now()}`,
       reservation_code: bookingData.reservation_code,
-      confirm_code: bookingData.confirm_code,
       entry_code: bookingData.entry_code,
       user_id: currentUser.id,
       vehicle_id: bookingData.vehicle_id,
@@ -484,51 +452,52 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
       check_in_deadline: new Date(
         new Date(bookingData.start_at).getTime() + 15 * 60 * 1000
       ).toISOString(),
-      // Khách vừa đặt trước → chờ nhân viên duyệt mã đặt chỗ tại quầy
-      status: 'PENDING',
+      // Đặt chỗ tự động có hiệu lực ngay khi đặt thành công (không cần nhân viên duyệt)
+      status: 'CONFIRMED',
       user_name: currentUser.full_name,
       plate_number: bookingData.plate_number,
       slot_code: bookingData.slot_code,
       created_at: new Date().toISOString(),
     };
 
-    // 1. Lưu vào danh sách đặt chỗ của khách
-    setReservations((prev) => {
+    // 1. Lưu vào kho đặt chỗ dùng chung
+    setAllReservations((prev) => {
       const updated = [newRes, ...prev];
-      localStorage.setItem('sp_customer_reservations', JSON.stringify(updated));
+      writeStore(STORAGE_KEYS.RESERVATIONS, updated);
       return updated;
     });
 
-    // 2. Đồng bộ sang kho dùng chung để Staff/Admin tra cứu được mã & biển số
-    writeSharedReservation(newRes);
-
-    // 3. Ô đỗ sang trạng thái ĐANG XÁC NHẬN (PENDING) → chặn xe khác đặt trùng ô,
-    //    chờ nhân viên duyệt mã đặt trước để chuyển sang ĐÃ XÁC NHẬN (CONFIRMED)
+    // 2. Giữ ô đỗ ở trạng thái RESERVED cho tới khi khách check-in tại cổng
     setSlots((prev) => {
       const updated = prev.map((s) =>
         s.id === newRes.slot_id
-          ? { ...s, status: 'PENDING' as const, current_plate_number: newRes.plate_number }
+          ? { ...s, status: 'RESERVED' as const, current_plate_number: newRes.plate_number }
           : s
       );
-      localStorage.setItem('sp_admin_slots', JSON.stringify(updated));
+      writeStore(STORAGE_KEYS.SLOTS, updated);
       return updated;
     });
-  }, [currentUser.id, currentUser.full_name, writeSharedReservation]);
+  }, [currentUser.id, currentUser.full_name]);
 
-  const handleCancelReservation = useCallback((reservationId: string) => {
-    const target = reservations.find((r) => r.id === reservationId);
+  const handleCancelReservation = useCallback(async (reservationId: string) => {
+    if (apiClient.hasRealToken()) {
+      try {
+        await apiClient.cancelReservation(reservationId, 'Khách hàng chủ động hủy');
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể hủy đặt chỗ.');
+        return;
+      }
+    }
 
-    const updated = reservations.map((r) =>
+    const target = allReservations.find((r) => r.id === reservationId);
+
+    const updated = allReservations.map((r) =>
       r.id === reservationId
         ? { ...r, status: 'CANCELLED' as const, cancellation_reason: 'Khách hàng chủ động hủy' }
         : r
     );
-    setReservations(updated);
-    localStorage.setItem('sp_customer_reservations', JSON.stringify(updated));
-
-    // Đồng bộ trạng thái hủy sang kho dùng chung
-    const cancelled = updated.find((r) => r.id === reservationId);
-    if (cancelled) writeSharedReservation(cancelled);
+    setAllReservations(updated);
+    writeStore(STORAGE_KEYS.RESERVATIONS, updated);
 
     // Giải phóng ô đỗ nếu không còn lượt đặt chỗ hoạt động nào khác giữ ô này
     if (target?.slot_id) {
@@ -536,48 +505,61 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
         (r) =>
           r.slot_id === target.slot_id &&
           r.id !== reservationId &&
-          (r.status === 'PENDING' || r.status === 'CONFIRMED')
+          r.status === 'CONFIRMED'
       );
       if (!stillActive) {
         setSlots((prev) => {
           const next = prev.map((s) =>
-            s.id === target.slot_id && (s.status === 'PENDING' || s.status === 'CONFIRMED')
+            s.id === target.slot_id && s.status === 'RESERVED'
               ? { ...s, status: 'AVAILABLE' as const, current_plate_number: undefined }
               : s
           );
-          localStorage.setItem('sp_admin_slots', JSON.stringify(next));
+          writeStore(STORAGE_KEYS.SLOTS, next);
           return next;
         });
       }
     }
-  }, [reservations, writeSharedReservation]);
+  }, [allReservations]);
 
   // ── Invoice handlers ───────────────────────────────────────────────────────
-  const handlePayInvoice = useCallback((
+  const handlePayInvoice = useCallback(async (
     invoiceId: string,
     method: 'MOCK_QR' | 'CASH' | 'MOCK_VNPAY'
   ) => {
-    const txnRef = `TXN-${method.replace('MOCK_', '')}-${Math.floor(Math.random() * 90000 + 10000)}`;
-    setInvoices((prev) => {
+    let txnRef = `TXN-${method.replace('MOCK_', '')}-${Math.floor(Math.random() * 90000 + 10000)}`;
+    let paidAt = new Date().toISOString();
+
+    if (apiClient.hasRealToken()) {
+      try {
+        const payment = await apiClient.payInvoice(invoiceId, method);
+        txnRef = payment.transaction_ref || txnRef;
+        paidAt = payment.paid_at || paidAt;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Thanh toán không thành công.');
+        return;
+      }
+    }
+
+    setAllInvoices((prev) => {
       const updated = prev.map((inv) =>
         inv.id === invoiceId
           ? {
               ...inv,
               status: 'PAID' as const,
-              paid_at: new Date().toISOString(),
+              paid_at: paidAt,
               payment_method: method,
               transaction_ref: txnRef,
             }
           : inv
       );
-      localStorage.setItem('sp_customer_invoices', JSON.stringify(updated));
+      writeStore(STORAGE_KEYS.INVOICES, updated);
       return updated;
     });
   }, []);
 
   // ── Derived data ────────────────────────────────────────────────────────────
   const upcomingReservation = reservations.find(
-    (r) => (r.status === 'PENDING' || r.status === 'CONFIRMED') && new Date(r.end_at) > new Date()
+    (r) => r.status === 'CONFIRMED' && new Date(r.end_at) > new Date()
   ) || null;
 
   const recentInvoice = invoices.find((i) => i.status === 'UNPAID') || invoices[0] || null;
@@ -597,14 +579,14 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
       };
     }
 
-    // Ưu tiên 2: xe đang có lượt đặt chỗ hoạt động → Đang xác nhận (PENDING) / Đã xác nhận (CONFIRMED)
+    // Ưu tiên 2: xe đang có lượt đặt chỗ hoạt động → Đã đặt trước (CONFIRMED)
     reservations.forEach((r) => {
       const isActive =
-        (r.status === 'PENDING' || r.status === 'CONFIRMED') &&
+        r.status === 'CONFIRMED' &&
         new Date(r.end_at).getTime() > now;
       if (isActive && !map[r.vehicle_id]) {
         map[r.vehicle_id] = {
-          status: r.status === 'PENDING' ? 'PENDING' : 'CONFIRMED',
+          status: 'CONFIRMED',
           slot_code: r.slot_code,
           reservation: r,
         };
@@ -614,7 +596,103 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
     return map;
   }, [reservations, activeSession]);
 
-  const unreadNotifCount = 2; // Static for demo
+  // ── Thông báo sinh động từ sự kiện thật (đặt chỗ, hạn check-in, hóa đơn, biên lai) ──
+  const [readNotifIds, setReadNotifIds] = useState<Set<string>>(
+    () => new Set(readOrSeed<string[]>(STORAGE_KEYS.NOTIFICATION_READ, []))
+  );
+
+  const notifications = useMemo<AppNotification[]>(() => {
+    const list: AppNotification[] = [];
+    const nowMs = Date.now();
+    const nearDeadlineWindow = 15 * 60 * 1000;
+    const fmtDateTime = (iso: string) =>
+      new Date(iso).toLocaleString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+        month: '2-digit',
+      });
+
+    // 1. Đặt chỗ đang hiệu lực + cảnh báo sắp đến hạn check-in
+    reservations.forEach((r) => {
+      if (r.status === 'CONFIRMED') {
+        const deadlineMs = r.check_in_deadline ? new Date(r.check_in_deadline).getTime() : null;
+        const nearDeadline =
+          deadlineMs !== null && deadlineMs > nowMs && deadlineMs - nowMs <= nearDeadlineWindow;
+        if (nearDeadline && r.check_in_deadline) {
+          list.push({
+            id: `rsv-deadline-${r.id}`,
+            kind: 'warning',
+            title: `Sắp đến hạn check-in • Ô ${r.slot_code || ''}`.trim(),
+            desc: `Vui lòng check-in trước ${fmtDateTime(r.check_in_deadline)}. Quá hạn, đặt chỗ sẽ tự động hủy.`,
+            created_at: r.check_in_deadline,
+          });
+        } else {
+          list.push({
+            id: `rsv-confirmed-${r.id}`,
+            kind: 'success',
+            title: `Đặt chỗ ${r.slot_code || ''} đã xác nhận`.trim(),
+            desc: `Mã ${r.reservation_code}. Vui lòng check-in trước hạn 15 phút.`,
+            created_at: r.created_at,
+          });
+        }
+      } else if (r.status === 'CHECKED_IN') {
+        list.push({
+          id: `rsv-checkedin-${r.id}`,
+          kind: 'info',
+          title: `Đã check-in • Ô ${r.slot_code || ''}`.trim(),
+          desc: `Xe ${r.plate_number || ''} đang gửi trong bãi.`.trim(),
+          created_at: r.start_at,
+        });
+      } else if (r.status === 'EXPIRED') {
+        list.push({
+          id: `rsv-expired-${r.id}`,
+          kind: 'danger',
+          title: `Đặt chỗ ${r.slot_code || ''} đã hết hạn`.trim(),
+          desc: `Đặt chỗ ${r.reservation_code} đã quá hạn check-in và tự động giải phóng ô đỗ.`,
+          created_at: r.check_in_deadline || r.end_at,
+        });
+      }
+    });
+
+    // 2. Biên lai thanh toán điện tử + hóa đơn chờ thanh toán
+    invoices.forEach((inv) => {
+      if (inv.status === 'PAID') {
+        list.push({
+          id: `inv-paid-${inv.id}`,
+          kind: 'success',
+          title: `Biên lai ${inv.invoice_code}`,
+          desc: `Đã thanh toán ${formatVND(inv.total_amount)}${
+            inv.payment_method ? ` qua ${PAYMENT_LABEL[inv.payment_method] || inv.payment_method}` : ''
+          }.`,
+          created_at: inv.paid_at || inv.issued_at,
+        });
+      } else if (inv.status === 'UNPAID') {
+        list.push({
+          id: `inv-unpaid-${inv.id}`,
+          kind: 'warning',
+          title: `Hóa đơn ${inv.invoice_code} chưa thanh toán`,
+          desc: `Số tiền ${formatVND(inv.total_amount)} đang chờ thanh toán.`,
+          created_at: inv.issued_at,
+        });
+      }
+    });
+
+    return list.sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }, [reservations, invoices]);
+
+  const unreadNotifCount = notifications.filter((n) => !readNotifIds.has(n.id)).length;
+
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    setReadNotifIds((prev) => {
+      const next = new Set(prev);
+      notifications.forEach((n) => next.add(n.id));
+      writeStore(STORAGE_KEYS.NOTIFICATION_READ, Array.from(next));
+      return next;
+    });
+  }, [notifications]);
 
   // ── Render tab content ──────────────────────────────────────────────────────
   const renderContent = () => {
@@ -634,7 +712,6 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
             onNavigateToReservations={() => setActiveTab('reservations')}
             onNavigateToInvoices={() => setActiveTab('invoices')}
             onOpenQRModal={handleOpenQRModal}
-            onPayNow={handlePayInvoice}
           />
         );
 
@@ -645,10 +722,11 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
               slots={slots}
               myVehicles={vehicles}
               pricingRules={pricingRules}
-              existingReservations={reservations}
+              existingReservations={allReservations}
               vehicleStates={vehicleStates}
               onConfirmBooking={handleConfirmBooking}
-              onOpenQRModal={handleOpenQRModal}
+              checkInGraceMinutes={systemSettings.check_in_grace_period_minutes}
+              maxReservationLeadHours={systemSettings.max_reservation_lead_hours}
             />
           </div>
         );
@@ -710,7 +788,9 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
         currentUser={currentUser}
         onLogout={onLogout}
         onSwitchToAdmin={onSwitchToAdmin}
+        notifications={notifications}
         unreadCount={unreadNotifCount}
+        onMarkAllRead={handleMarkAllNotificationsRead}
       />
 
       <main className="pb-10">

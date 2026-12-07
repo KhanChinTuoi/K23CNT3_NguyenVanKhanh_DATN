@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { 
   Car, CalendarClock, Receipt, CircleDollarSign, 
-  Bell, LogOut, Menu, X, Shield, LayoutDashboard, QrCode
+  Bell, LogOut, Menu, X, Shield, LayoutDashboard, QrCode, CheckCheck
 } from 'lucide-react';
-import { User } from '../../types';
+import { AppNotification, User } from '../../types';
 
 export type CustomerTab = 'home' | 'booking' | 'vehicles' | 'reservations' | 'invoices' | 'pricing';
 
@@ -13,8 +13,26 @@ interface CustomerNavbarProps {
   currentUser: User | null;
   onLogout: () => void;
   onSwitchToAdmin: () => void;
+  notifications?: AppNotification[];
   unreadCount?: number;
+  onMarkAllRead?: () => void;
 }
+
+const KIND_STYLE: Record<AppNotification['kind'], string> = {
+  success: 'border-emerald-200 bg-emerald-50/70',
+  info: 'border-sky-200 bg-sky-50/70',
+  warning: 'border-amber-200 bg-amber-50/70',
+  danger: 'border-rose-200 bg-rose-50/70',
+};
+
+const relativeTime = (iso: string): string => {
+  const diffMin = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (diffMin < 1) return 'Vừa xong';
+  if (diffMin < 60) return `${diffMin} phút trước`;
+  const hours = Math.floor(diffMin / 60);
+  if (hours < 24) return `${hours} giờ trước`;
+  return `${Math.floor(hours / 24)} ngày trước`;
+};
 
 export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
   activeTab,
@@ -22,10 +40,15 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
   currentUser,
   onLogout,
   onSwitchToAdmin,
-  unreadCount = 2,
+  notifications = [],
+  unreadCount = 0,
+  onMarkAllRead,
 }) => {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+
+  // Phân quyền: chỉ tài khoản ADMIN mới được chuyển sang bảng điều khiển quản trị
+  const isAdmin = Boolean(currentUser?.roles?.some((r) => r.code === 'ADMIN'));
 
   const navItems = [
     { id: 'home' as CustomerTab, label: 'Trang chủ', icon: LayoutDashboard },
@@ -34,23 +57,6 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
     { id: 'reservations' as CustomerTab, label: 'Lịch sử đặt chỗ', icon: QrCode },
     { id: 'invoices' as CustomerTab, label: 'Hóa đơn & Lịch sử', icon: Receipt },
     { id: 'pricing' as CustomerTab, label: 'Bảng giá', icon: CircleDollarSign },
-  ];
-
-  const notifications = [
-    {
-      id: 1,
-      title: 'Đặt chỗ A-02 đã xác nhận',
-      desc: 'Thời gian: Hôm nay. Vui lòng check-in trước hạn 15 phút.',
-      time: '15 phút trước',
-      type: 'success',
-    },
-    {
-      id: 2,
-      title: 'Ưu đãi gửi xe giờ trưa',
-      desc: 'Miễn phí 30 phút đầu khi gửi xe tại Tầng Hầm B1 từ 11:30 - 13:30.',
-      time: '2 giờ trước',
-      type: 'info',
-    },
   ];
 
   return (
@@ -102,15 +108,17 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
 
           {/* Right Controls */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            {/* Switch to Admin Mode Button (Convenient for Graduation demo) */}
-            <button
-              onClick={onSwitchToAdmin}
-              className="hidden 2xl:flex items-center space-x-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-xs transition cursor-pointer"
-              title="Chuyển sang góc nhìn Quản trị viên"
-            >
-              <Shield className="w-3.5 h-3.5 text-blue-400" />
-              <span>Chuyển Admin</span>
-            </button>
+            {/* Switch to Admin Mode Button — chỉ ADMIN mới thấy */}
+            {isAdmin && (
+              <button
+                onClick={onSwitchToAdmin}
+                className="hidden 2xl:flex items-center space-x-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-xs transition cursor-pointer"
+                title="Chuyển sang góc nhìn Quản trị viên"
+              >
+                <Shield className="w-3.5 h-3.5 text-blue-400" />
+                <span>Chuyển Admin</span>
+              </button>
+            )}
 
             {/* Notification Bell */}
             <div className="relative">
@@ -123,7 +131,9 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500"></span>
+                  <span className="absolute top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 flex items-center justify-center rounded-full bg-rose-500 text-white text-[9px] font-bold leading-none">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
                 )}
               </button>
 
@@ -132,16 +142,35 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
                 <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-lg border border-slate-200 p-3 space-y-2 z-50 text-xs">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span className="font-bold text-slate-900">Thông báo cá nhân</span>
-                    <span className="text-[10px] text-blue-600 font-semibold">{unreadCount} mới</span>
+                    {unreadCount > 0 && onMarkAllRead ? (
+                      <button
+                        onClick={onMarkAllRead}
+                        className="flex items-center gap-1 text-[10px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                      >
+                        <CheckCheck className="w-3 h-3" />
+                        <span>{unreadCount} mới • Đánh dấu đã đọc</span>
+                      </button>
+                    ) : (
+                      <span className="text-[10px] text-slate-400 font-semibold">Đã đọc hết</span>
+                    )}
                   </div>
                   <div className="space-y-2 max-h-60 overflow-y-auto">
-                    {notifications.map((n) => (
-                      <div key={n.id} className="p-2 rounded-lg bg-slate-50 border border-slate-100 space-y-0.5">
-                        <div className="font-semibold text-slate-800">{n.title}</div>
-                        <p className="text-[11px] text-slate-500">{n.desc}</p>
-                        <span className="text-[10px] text-slate-400">{n.time}</span>
-                      </div>
-                    ))}
+                    {notifications.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 text-center py-6">
+                        Chưa có thông báo nào.
+                      </p>
+                    ) : (
+                      notifications.map((n) => (
+                        <div
+                          key={n.id}
+                          className={`p-2 rounded-lg border space-y-0.5 ${KIND_STYLE[n.kind]}`}
+                        >
+                          <div className="font-semibold text-slate-800">{n.title}</div>
+                          <p className="text-[11px] text-slate-500">{n.desc}</p>
+                          <span className="text-[10px] text-slate-400">{relativeTime(n.created_at)}</span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -209,12 +238,14 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
               {currentUser?.full_name || 'Lê Khách Hàng'}
             </span>
             <div className="flex items-center gap-2">
-              <button
-                onClick={onSwitchToAdmin}
-                className="min-h-11 px-3 text-xs text-blue-700 font-semibold hover:bg-blue-50 rounded-lg"
-              >
-                Chuyển Admin
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={onSwitchToAdmin}
+                  className="min-h-11 px-3 text-xs text-blue-700 font-semibold hover:bg-blue-50 rounded-lg"
+                >
+                  Chuyển Admin
+                </button>
+              )}
               <button
                 onClick={onLogout}
                 className="min-h-11 px-3 flex items-center gap-1.5 text-xs text-rose-700 font-semibold hover:bg-rose-50 rounded-lg"

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building2, Plus, Edit2, Search, CheckCircle2, AlertTriangle, X } from 'lucide-react';
+import { Building2, Plus, Search, X } from 'lucide-react';
 import { ParkingLot } from '../../types';
 
 interface ParkingLotsViewProps {

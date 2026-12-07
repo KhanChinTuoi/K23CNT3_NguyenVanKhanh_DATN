@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  Grid3X3, CalendarClock, Car, CheckCircle2, Clock, 
-  AlertTriangle, ShieldCheck, QrCode, X, ArrowRight, Info
-} from 'lucide-react';
+import { CalendarClock, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { 
   ParkingSlot, Vehicle, Reservation, PricingRule, 
@@ -15,9 +12,10 @@ interface CustomerBookingViewProps {
   pricingRules: PricingRule[];
   existingReservations: Reservation[];
   vehicleStates?: Record<string, VehicleStateInfo>;
+  checkInGraceMinutes?: number;
+  maxReservationLeadHours?: number;
   onConfirmBooking: (bookingData: {
     reservation_code: string;
-    confirm_code: string;
     entry_code: string;
     slot_id: string;
     vehicle_id: string;
@@ -26,7 +24,6 @@ interface CustomerBookingViewProps {
     end_at: string;
     slot_code: string;
   }) => void;
-  onOpenQRModal: (code: string, title: string, subtitle: string) => void;
 }
 
 export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
@@ -35,8 +32,9 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
   pricingRules,
   existingReservations,
   vehicleStates = {},
+  checkInGraceMinutes = 15,
+  maxReservationLeadHours = 24,
   onConfirmBooking,
-  onOpenQRModal,
 }) => {
   const [selectedFloor, setSelectedFloor] = useState<'B1' | 'B2'>('B1');
   const [selectedType, setSelectedType] = useState<VehicleType | 'ALL'>('ALL');
@@ -54,6 +52,13 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
 
   const getDefaultEndTime = () => {
     const d = new Date(Date.now() + 150 * 60 * 1000); // 2 hours later
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 16);
+  };
+
+  // Giới hạn trên của ô nhập bắt đầu: hiện tại + số giờ đặt trước tối đa
+  const getMaxLeadStartTime = () => {
+    const d = new Date(Date.now() + maxReservationLeadHours * 60 * 60 * 1000);
     d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
     return d.toISOString().slice(0, 16);
   };
@@ -98,7 +103,7 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
 
     return existingReservations.some((r) => {
       if (r.slot_id !== slotId) return false;
-      if (r.status !== 'CONFIRMED' && r.status !== 'PENDING') return false;
+      if (r.status !== 'CONFIRMED') return false;
       const resStart = new Date(r.start_at).getTime();
       const resEnd = new Date(r.end_at).getTime();
       // Overlap formula: (start1 < end2) AND (end1 > start2)
@@ -141,6 +146,13 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
       return;
     }
 
+    if (startMs > Date.now() + maxReservationLeadHours * 60 * 60 * 1000) {
+      setConflictError(
+        `Chỉ được đặt chỗ trước tối đa ${maxReservationLeadHours} giờ kể từ hiện tại.`
+      );
+      return;
+    }
+
     // Vehicle type compatibility check
     if (selectedVehicle && selectedVehicle.type !== selectedSlot.vehicle_type) {
       setConflictError(
@@ -161,15 +173,15 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
     const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const rnd = Math.floor(1000 + Math.random() * 9000);
     const rsvCode = 'RSV-' + datePart + '-' + rnd;
-    // QR xác nhận đặt chỗ (xuất trình tại quầy để duyệt) + QR vào cổng (quét tại barrier vào)
-    const confirmCode = 'RCF-' + datePart + '-' + rnd;
+    // QR vào cổng (quét tại barrier vào để check-in: ô RESERVED → OCCUPIED)
     const entryCode = 'REN-' + datePart + '-' + rnd;
-    const deadline = new Date(new Date(startTime).getTime() + 15 * 60 * 1000).toISOString();
+    const deadline = new Date(
+      new Date(startTime).getTime() + checkInGraceMinutes * 60 * 1000
+    ).toISOString();
 
     const newRes: Reservation = {
       id: 'rsv-' + Date.now(),
       reservation_code: rsvCode,
-      confirm_code: confirmCode,
       entry_code: entryCode,
       user_id: selectedVehicle?.user_id || 'usr-cust',
       vehicle_id: selectedVehicle?.id || 'veh-cust',
@@ -177,8 +189,8 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
       start_at: new Date(startTime).toISOString(),
       end_at: new Date(endTime).toISOString(),
       check_in_deadline: deadline,
-      // Khách vừa đặt → chờ nhân viên tra cứu & duyệt mã đặt trước (ô ở trạng thái PENDING)
-      status: 'PENDING',
+      // Đặt chỗ tự động có hiệu lực ngay khi đặt thành công (không cần nhân viên duyệt)
+      status: 'CONFIRMED',
       user_name: selectedVehicle?.owner_name || 'Khách Hàng',
       plate_number: selectedVehicle?.plate_number || '30A-888.88',
       slot_code: selectedSlot.code,
@@ -187,7 +199,6 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
 
     onConfirmBooking({
       reservation_code: rsvCode,
-      confirm_code: confirmCode,
       entry_code: entryCode,
       slot_id: selectedSlot.id,
       vehicle_id: selectedVehicle?.id || '',
@@ -291,11 +302,7 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
             </div>
             <div className="flex items-center space-x-1.5">
               <span className="w-3 h-3 rounded bg-amber-500 inline-block"></span>
-              <span className="font-semibold text-slate-700">Đang chờ duyệt</span>
-            </div>
-            <div className="flex items-center space-x-1.5">
-              <span className="w-3 h-3 rounded bg-sky-500 inline-block"></span>
-              <span className="font-semibold text-slate-700">Đã xác nhận giữ chỗ</span>
+              <span className="font-semibold text-slate-700">Đã giữ chỗ</span>
             </div>
             <div className="flex items-center space-x-1.5">
               <span className="w-3 h-3 rounded bg-slate-400 inline-block"></span>
@@ -316,10 +323,8 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
                 style = 'bg-white border-emerald-300 hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer';
               } else if (slot.status === 'OCCUPIED') {
                 style = 'bg-rose-50/40 border-rose-200 text-rose-800 opacity-80 cursor-not-allowed';
-              } else if (slot.status === 'PENDING') {
+              } else if (slot.status === 'RESERVED') {
                 style = 'bg-amber-50/40 border-amber-200 text-amber-800 opacity-80 cursor-not-allowed';
-              } else if (slot.status === 'CONFIRMED') {
-                style = 'bg-sky-50/40 border-sky-200 text-sky-800 opacity-80 cursor-not-allowed';
               } else {
                 style = 'bg-slate-100 border-slate-300 text-slate-500 opacity-60 cursor-not-allowed';
               }
@@ -340,10 +345,8 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           : slot.status === 'OCCUPIED'
                           ? 'bg-rose-100 text-rose-700 border-rose-200'
-                          : slot.status === 'PENDING'
+                          : slot.status === 'RESERVED'
                           ? 'bg-amber-100 text-amber-700 border-amber-200'
-                          : slot.status === 'CONFIRMED'
-                          ? 'bg-sky-100 text-sky-700 border-sky-200'
                           : 'bg-slate-200 text-slate-600 border-slate-300'
                       }`}
                     >
@@ -351,10 +354,8 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
                         ? 'Trống'
                         : slot.status === 'OCCUPIED'
                         ? 'Có xe'
-                        : slot.status === 'PENDING'
-                        ? 'Chờ duyệt'
-                        : slot.status === 'CONFIRMED'
-                        ? 'Đã xác nhận'
+                        : slot.status === 'RESERVED'
+                        ? 'Đã giữ chỗ'
                         : 'Khóa'}
                     </span>
                   </div>
@@ -445,9 +446,7 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
                       st?.status === 'PARKED'
                         ? ' — Đang gửi xe'
                         : st?.status === 'CONFIRMED'
-                        ? ' — Đã xác nhận giữ chỗ'
-                        : st?.status === 'PENDING'
-                        ? ' — Đang chờ duyệt'
+                        ? ' — Đã đặt trước'
                         : '';
                     return (
                       <option key={v.id} value={v.id}>
@@ -471,15 +470,9 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
                         chưa kết thúc tại ô <strong className="font-mono">{selectedVehicleState.slot_code || '—'}</strong>.
                         Vui lòng cho xe ra khỏi cổng trước khi đặt chỗ mới.
                       </>
-                    ) : selectedVehicleState.status === 'PENDING' ? (
-                      <>
-                        Xe <strong className="font-mono">{selectedVehicle?.plate_number}</strong> đang có lượt đặt chỗ tại ô{' '}
-                        <strong className="font-mono">{selectedVehicleState.slot_code || '—'}</strong> đang chờ nhân viên
-                        duyệt mã. Mỗi xe chỉ được giữ 1 ô — hãy hủy lượt đặt chỗ hiện tại trước khi đặt ô khác.
-                      </>
                     ) : (
                       <>
-                        Xe <strong className="font-mono">{selectedVehicle?.plate_number}</strong> đã xác nhận giữ chỗ tại ô{' '}
+                        Xe <strong className="font-mono">{selectedVehicle?.plate_number}</strong> đã đặt trước ô{' '}
                         <strong className="font-mono">{selectedVehicleState.slot_code || '—'}</strong>. Mỗi xe chỉ được
                         giữ 1 ô — hãy hủy lượt đặt chỗ hiện tại trước khi đặt ô khác.
                       </>
@@ -497,6 +490,7 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
                   type="datetime-local"
                   required
                   value={startTime}
+                  max={getMaxLeadStartTime()}
                   onChange={(e) => setStartTime(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs"
                 />
@@ -526,7 +520,9 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
               </div>
               <div className="flex justify-between pt-1 border-t border-slate-200">
                 <span className="text-slate-500">Thời hạn check-in:</span>
-                <span className="font-bold text-amber-700">+15 phút sau giờ hẹn</span>
+                <span className="font-bold text-amber-700">
+                  +{checkInGraceMinutes} phút sau giờ hẹn
+                </span>
               </div>
             </div>
 
@@ -556,33 +552,33 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
 
             <div>
               <h3 className="font-extrabold text-slate-900 text-base">
-                Đã Gửi Yêu Cầu Đặt Chỗ!
+                Đặt Chỗ Thành Công!
               </h3>
               <p className="text-slate-500 text-xs mt-1">
-                Ô đỗ đang ở trạng thái <strong className="text-amber-700">Đang xác nhận</strong> — hãy mang mã QR bên
-                dưới ra quầy để nhân viên duyệt
+                Ô đỗ đã được giữ cho bạn ở trạng thái <strong className="text-amber-700">Đã giữ chỗ</strong> — hãy dùng
+                mã QR bên dưới tại cổng vào để check-in
               </p>
             </div>
 
-            {/* QR xác nhận đặt chỗ (QR1) */}
-            <div className="p-4 bg-amber-50 rounded-xl border border-amber-200 space-y-2">
-              <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                QR XÁC NHẬN ĐẶT CHỖ
+            {/* QR vào cổng (QR dùng tại barrier vào) */}
+            <div className="p-4 bg-sky-50 rounded-xl border border-sky-200 space-y-2">
+              <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
+                QR VÀO CỔNG
               </span>
               <div className="w-36 h-36 bg-white p-2 mx-auto rounded-lg border border-slate-300 flex items-center justify-center shadow-xs">
                 <QRCodeSVG
-                  value={createdReservation.confirm_code || createdReservation.reservation_code}
+                  value={createdReservation.entry_code || createdReservation.reservation_code}
                   size={116}
                   level="M"
                   marginSize={1}
-                  title={`Mã QR xác nhận đặt chỗ: ${createdReservation.confirm_code || createdReservation.reservation_code}`}
+                  title={`Mã QR vào cổng: ${createdReservation.entry_code || createdReservation.reservation_code}`}
                 />
               </div>
-              <span className="font-mono font-extrabold text-amber-800 text-sm block">
-                {createdReservation.confirm_code || createdReservation.reservation_code}
+              <span className="font-mono font-extrabold text-sky-800 text-sm block">
+                {createdReservation.entry_code || createdReservation.reservation_code}
               </span>
               <p className="text-[11px] text-slate-600">
-                Xuất trình mã này tại quầy để được <strong>tra cứu &amp; duyệt</strong> đặt chỗ
+                Xuất trình mã này tại barrier cổng <strong>VÀO</strong> để mở cổng
               </p>
             </div>
 
@@ -603,12 +599,11 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
               </div>
             </div>
 
-            {/* 3 bước dùng mã QR */}
+            {/* 2 bước dùng mã QR */}
             <div className="text-left bg-slate-50 p-3 rounded-lg space-y-1.5 text-[11px] text-slate-600 border border-slate-200">
               <p className="font-bold text-slate-700">Luồng sử dụng mã QR:</p>
-              <p>1. <strong className="text-amber-700">QR xác nhận</strong> — đưa tại quầy để nhân viên duyệt đặt chỗ.</p>
-              <p>2. <strong className="text-sky-700">QR vào cổng</strong> — sau khi duyệt, lấy trong mục "Xe của tôi" để quét vào bãi.</p>
-              <p>3. <strong className="text-rose-700">QR ra cổng</strong> — lấy khi xe đang gửi để quét ra bãi.</p>
+              <p>1. <strong className="text-sky-700">QR vào cổng</strong> — đưa tại barrier cổng VÀO để check-in và mở cổng.</p>
+              <p>2. <strong className="text-rose-700">QR ra cổng</strong> — lấy trong mục "Xe của tôi" khi xe đang gửi để quét ra bãi.</p>
             </div>
 
             <button

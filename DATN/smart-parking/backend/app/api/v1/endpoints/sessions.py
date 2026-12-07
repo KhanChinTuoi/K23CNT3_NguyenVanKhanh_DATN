@@ -10,10 +10,13 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models.models import (
     ParkingSession, ParkingSlot, Vehicle, Reservation,
-    Invoice, Payment, PricingRule, User
+    Invoice, Payment, PricingRule, User, AuditLog, Notification
 )
-from app.schemas.session import CheckInCreate, SessionOut, InvoiceOut, PaymentCreate, PaymentOut
+from app.schemas.session import (
+    CheckInCreate, SessionOut, InvoiceOut, PaymentCreate, PaymentOut, InvoiceDiscountUpdate
+)
 from app.api.v1.endpoints.auth import get_current_user, require_roles
+from app.api.v1.endpoints.reservations import expire_stale_reservations
 
 router = APIRouter()
 
@@ -83,9 +86,10 @@ def check_in(
 
     reservation = None
     if body.reservation_id:
+        # Nhân viên cổng (STAFF/ADMIN) thao tác check-in thay cho khách,
+        # nên không lọc theo current_user mà chỉ cần đặt chỗ đang hiệu lực.
         reservation = db.query(Reservation).filter(
             Reservation.id == body.reservation_id,
-            Reservation.user_id == current_user.id,
             Reservation.status == "CONFIRMED",
         ).first()
         if not reservation:
@@ -210,6 +214,8 @@ def get_my_sessions(
     current_user: User = Depends(get_current_user),
 ):
     """Lấy danh sách phiên gửi xe của người dùng hiện tại."""
+    # Dọn các đặt chỗ quá hạn trước khi trả dữ liệu để trạng thái luôn chính xác.
+    expire_stale_reservations(db)
     query = db.query(ParkingSession).join(Vehicle, ParkingSession.vehicle_id == Vehicle.id)
     if not {role.code for role in current_user.roles}.intersection({"STAFF", "ADMIN"}):
         query = query.filter(Vehicle.user_id == current_user.id)
@@ -275,9 +281,70 @@ def pay_invoice(
             if paid_slot and paid_slot.status == "OCCUPIED":
                 paid_slot.status = "AVAILABLE"
 
+            # Biên lai điện tử gửi chủ xe (Nhóm B4)
+            owner_vehicle = db.query(Vehicle).filter(Vehicle.id == session.vehicle_id).first()
+            if owner_vehicle:
+                db.add(Notification(
+                    user_id=owner_vehicle.user_id,
+                    title=f"Biên lai thanh toán {invoice.invoice_code}",
+                    content=(
+                        f"Phiên gửi xe {session.session_code} đã thanh toán "
+                        f"{invoice.total_amount} VND qua {payment.payment_method}."
+                    ),
+                    type="RECEIPT",
+                ))
+
     db.commit()
     db.refresh(payment)
     return payment
+
+
+@router.post("/invoices/{invoice_id}/discount", response_model=InvoiceOut)
+def apply_invoice_discount(
+    invoice_id: uuid.UUID,
+    body: InvoiceDiscountUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("STAFF", "ADMIN")),
+):
+    """
+    Áp dụng giảm giá / khuyến mãi cho hóa đơn CHƯA thanh toán.
+    Tổng thanh toán được tính lại = tiền gốc - số tiền giảm giá.
+    Hành động được ghi vào nhật ký audit (audit_logs).
+    """
+    invoice = db.query(Invoice).filter(Invoice.id == invoice_id).with_for_update().first()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Không tìm thấy hóa đơn")
+    if invoice.status != "UNPAID":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Chỉ áp dụng giảm giá cho hóa đơn chưa thanh toán (hiện tại: {invoice.status})."
+        )
+
+    subtotal = Decimal(str(invoice.subtotal))
+    discount = Decimal(body.discount_amount).quantize(Decimal("0.01"))
+    if discount > subtotal:
+        raise HTTPException(status_code=400, detail="Số tiền giảm giá không được lớn hơn tiền gốc.")
+
+    old_discount = Decimal(str(invoice.discount))
+    old_total = Decimal(str(invoice.total_amount))
+    new_total = (subtotal - discount).quantize(Decimal("0.01"))
+
+    invoice.discount = discount
+    invoice.total_amount = new_total
+
+    db.add(AuditLog(
+        actor_id=current_user.id,
+        action="ÁP_DỤNG_GIẢM_GIÁ",
+        entity_type="Invoice",
+        entity_id=str(invoice.id),
+        old_values={"discount": str(old_discount), "total_amount": str(old_total)},
+        new_values={"discount": str(discount), "total_amount": str(new_total)},
+        reason=body.reason or "Giảm giá thủ công",
+    ))
+
+    db.commit()
+    db.refresh(invoice)
+    return invoice
 
 
 @router.get("/invoices/{invoice_id}", response_model=InvoiceOut)

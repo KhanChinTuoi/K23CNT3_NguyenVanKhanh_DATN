@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Car, Plus, Trash2, ShieldCheck, X, AlertCircle, CalendarClock, Clock, QrCode, LogIn, LogOut } from 'lucide-react';
+import { Car, Plus, Trash2, ShieldCheck, X, AlertCircle, Clock, LogIn, LogOut } from 'lucide-react';
 import { Vehicle, VehicleType, User, VehicleStateInfo, QRKind } from '../../types';
 
 interface CustomerVehiclesViewProps {
@@ -147,25 +147,7 @@ export const CustomerVehiclesView: React.FC<CustomerVehiclesViewProps> = ({
               </div>
 
               {/* Nút QR theo từng bước nghiệp vụ */}
-              {/* 1. PENDING → QR xác nhận đặt chỗ (xuất trình tại quầy để duyệt) */}
-              {liveStatus === 'PENDING' && liveReservation && (
-                <button
-                  onClick={() =>
-                    onOpenQRModal(
-                      liveReservation.confirm_code || liveReservation.reservation_code,
-                      `QR Xác Nhận Đặt Chỗ — ${v.plate_number}`,
-                      `Ô đỗ: ${liveSlot || '—'} • Xuất trình tại quầy để duyệt đặt chỗ`,
-                      'CONFIRM'
-                    )
-                  }
-                  className="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center justify-center space-x-1.5 cursor-pointer"
-                >
-                  <QrCode className="w-4 h-4" />
-                  <span>QR Xác Nhận Đặt Chỗ</span>
-                </button>
-              )}
-
-              {/* 2. CONFIRMED (đã duyệt tại quầy) → QR vào cổng */}
+              {/* 1. CONFIRMED (đã giữ chỗ tự động) → QR vào cổng */}
               {liveStatus === 'CONFIRMED' && liveReservation && (
                 <button
                   onClick={() =>
@@ -183,7 +165,7 @@ export const CustomerVehiclesView: React.FC<CustomerVehiclesViewProps> = ({
                 </button>
               )}
 
-              {/* 3. PARKED (đang gửi trong bãi) → QR rời cổng */}
+              {/* 2. PARKED (đang gửi trong bãi) → QR rời cổng */}
               {liveStatus === 'PARKED' && liveSessionCode && (
                 <button
                   onClick={() =>
@@ -210,12 +192,7 @@ export const CustomerVehiclesView: React.FC<CustomerVehiclesViewProps> = ({
                 ) : liveStatus === 'CONFIRMED' ? (
                   <span className="text-sky-700 font-semibold flex items-center space-x-1 text-[11px]">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Đã xác nhận giữ chỗ{liveSlot ? ` ô ${liveSlot}` : ''}</span>
-                  </span>
-                ) : liveStatus === 'PENDING' ? (
-                  <span className="text-amber-700 font-semibold flex items-center space-x-1 text-[11px]">
-                    <CalendarClock className="w-3.5 h-3.5" />
-                    <span>Chờ duyệt đặt chỗ{liveSlot ? ` ô ${liveSlot}` : ''}</span>
+                    <span>Đã đặt trước{liveSlot ? ` ô ${liveSlot}` : ''}</span>
                   </span>
                 ) : (
                   <span className="text-emerald-700 font-semibold flex items-center space-x-1 text-[11px]">

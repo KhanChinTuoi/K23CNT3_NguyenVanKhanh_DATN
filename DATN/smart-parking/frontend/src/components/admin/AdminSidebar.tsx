@@ -2,14 +2,13 @@ import React from 'react';
 import { 
   LayoutDashboard, Building2, Layers, Grid3X3, Car, Users, 
   Ticket, CalendarClock, Receipt, CircleDollarSign, BarChart3, 
-  FileClock, Sliders, LogOut, ShieldCheck, DoorOpen, ClipboardCheck
+  FileClock, Sliders, LogOut, ShieldCheck, DoorOpen
 } from 'lucide-react';
 import { User } from '../../types';
 
 export type AdminTab = 
   | 'dashboard'
   | 'gate'
-  | 'reservation_review'
   | 'lots'
   | 'floors_zones'
   | 'slots'
@@ -22,6 +21,37 @@ export type AdminTab =
   | 'reports'
   | 'logs'
   | 'settings';
+
+/**
+ * Bản đồ phân quyền giao diện — nguồn chân lý duy nhất cho các tab quản trị.
+ * Phải khớp với ràng buộc require_roles(...) ở Backend.
+ */
+export const TAB_ROLES: Record<AdminTab, string[]> = {
+  dashboard: ['ADMIN'],
+  reports: ['ADMIN'],
+  gate: ['STAFF', 'ADMIN'],
+  sessions: ['STAFF', 'ADMIN'],
+  reservations: ['STAFF', 'ADMIN'],
+  payments: ['STAFF', 'ADMIN'],
+  lots: ['ADMIN'],
+  floors_zones: ['ADMIN'],
+  slots: ['ADMIN'],
+  pricing: ['ADMIN'],
+  vehicles: ['ADMIN'],
+  users: ['ADMIN'],
+  logs: ['ADMIN'],
+  settings: ['ADMIN'],
+};
+
+// Kiểm tra một tab có được phép truy cập với danh sách mã vai trò hay không
+export function canAccessTab(tab: AdminTab, roleCodes: string[]): boolean {
+  return (TAB_ROLES[tab] ?? []).some((role) => roleCodes.includes(role));
+}
+
+// Tab mặc định khi đăng nhập: ADMIN vào Dashboard, STAFF vào Gate Console
+export function getDefaultTab(roleCodes: string[]): AdminTab {
+  return roleCodes.includes('ADMIN') ? 'dashboard' : 'gate';
+}
 
 interface AdminSidebarProps {
   activeTab: AdminTab;
@@ -40,6 +70,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   isMobileOpen,
   setIsMobileOpen,
 }) => {
+  const roleCodes = currentUser?.roles.map((r) => r.code) ?? [];
+  const roleBadge = roleCodes.includes('ADMIN') ? 'ADMIN' : roleCodes.includes('STAFF') ? 'STAFF' : 'CUSTOMER';
+
   const menuGroups = [
     {
       group: 'Tổng quan & Giám sát',
@@ -52,7 +85,6 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       group: 'Nghiệp vụ Cổng vào/ra',
       items: [
         { id: 'gate' as AdminTab, label: 'Staff Gate Console', icon: DoorOpen, highlight: true },
-        { id: 'reservation_review' as AdminTab, label: 'Duyệt Đặt Trước', icon: ClipboardCheck, highlight: true },
         { id: 'sessions' as AdminTab, label: 'Vé xe & Phiên gửi', icon: Ticket },
         { id: 'reservations' as AdminTab, label: 'Quản lý Đặt chỗ', icon: CalendarClock },
         { id: 'payments' as AdminTab, label: 'Hóa đơn & Thu phí', icon: Receipt },
@@ -77,6 +109,14 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       ],
     },
   ];
+
+  // Ẩn các tab mà vai trò hiện tại không có quyền truy cập
+  const visibleGroups = menuGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => canAccessTab(item.id, roleCodes)),
+    }))
+    .filter((group) => group.items.length > 0);
 
   return (
     <>
@@ -103,7 +143,15 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
             <div>
               <div className="text-sm font-bold text-white tracking-tight flex items-center space-x-1.5">
                 <span>Smart Parking</span>
-                <span className="px-1.5 py-0.5 text-[10px] font-bold bg-blue-500/20 text-blue-400 rounded border border-blue-500/30">ADMIN</span>
+                <span
+                  className={`px-1.5 py-0.5 text-[10px] font-bold rounded border ${
+                    roleBadge === 'ADMIN'
+                      ? 'bg-blue-500/20 text-blue-400 border-blue-500/30'
+                      : 'bg-amber-500/20 text-amber-400 border-amber-500/30'
+                  }`}
+                >
+                  {roleBadge}
+                </span>
               </div>
               <p className="text-[11px] text-slate-400">Trung tâm Điều hành Bãi xe</p>
             </div>
@@ -112,7 +160,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
 
         {/* Navigation Items */}
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6 custom-scrollbar">
-          {menuGroups.map((group, idx) => (
+          {visibleGroups.map((group, idx) => (
             <div key={idx} className="space-y-1">
               <div className="px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                 {group.group}

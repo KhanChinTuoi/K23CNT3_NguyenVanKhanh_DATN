@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { QrCode, CalendarClock, Clock, AlertTriangle, LogIn, LogOut, ShieldCheck, CheckCircle2, XCircle } from 'lucide-react';
+import { CalendarClock, AlertTriangle, LogIn, LogOut, ShieldCheck, CheckCircle2, XCircle } from 'lucide-react';
 import { Reservation, ParkingSession, QRKind } from '../../types';
 
 interface CustomerReservationsViewProps {
@@ -44,8 +44,7 @@ export const CustomerReservationsView: React.FC<CustomerReservationsViewProps> =
             className="px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
           >
             <option value="ALL">Tất cả đặt chỗ</option>
-            <option value="PENDING">Đang chờ duyệt (PENDING)</option>
-            <option value="CONFIRMED">Đã xác nhận (CONFIRMED)</option>
+            <option value="CONFIRMED">Đã giữ chỗ (CONFIRMED)</option>
             <option value="CHECKED_IN">Đã vào bãi (CHECKED_IN)</option>
             <option value="CANCELLED">Đã hủy (CANCELLED)</option>
             <option value="EXPIRED">Đã hết hạn (EXPIRED)</option>
@@ -108,9 +107,7 @@ export const CustomerReservationsView: React.FC<CustomerReservationsViewProps> =
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded text-[10px] font-bold border inline-flex items-center space-x-1 ${
-                      res.status === 'PENDING'
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : res.status === 'CONFIRMED'
+                      res.status === 'CONFIRMED'
                         ? 'bg-sky-50 text-sky-800 border-sky-200'
                         : res.status === 'CHECKED_IN'
                         ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -119,9 +116,7 @@ export const CustomerReservationsView: React.FC<CustomerReservationsViewProps> =
                         : 'bg-slate-100 text-slate-600 border-slate-200'
                     }`}
                   >
-                    {res.status === 'PENDING' ? (
-                      <Clock className="w-3 h-3" />
-                    ) : res.status === 'CONFIRMED' ? (
+                    {res.status === 'CONFIRMED' ? (
                       <ShieldCheck className="w-3 h-3" />
                     ) : res.status === 'CHECKED_IN' ? (
                       <CheckCircle2 className="w-3 h-3" />
@@ -131,10 +126,8 @@ export const CustomerReservationsView: React.FC<CustomerReservationsViewProps> =
                       <AlertTriangle className="w-3 h-3" />
                     )}
                     <span>
-                      {res.status === 'PENDING'
-                        ? 'Đang chờ duyệt'
-                        : res.status === 'CONFIRMED'
-                        ? 'Đã xác nhận'
+                      {res.status === 'CONFIRMED'
+                        ? 'Đã giữ chỗ'
                         : res.status === 'CHECKED_IN'
                         ? 'Đã vào bãi'
                         : res.status === 'CANCELLED'
@@ -163,41 +156,17 @@ export const CustomerReservationsView: React.FC<CustomerReservationsViewProps> =
                   </div>
                 </div>
 
-                {res.status === 'PENDING' && (
-                  <p className="text-[11px] text-amber-700 flex items-center space-x-1">
-                    <Clock className="w-3.5 h-3.5 shrink-0" />
-                    <span>Đang chờ nhân viên tra cứu &amp; duyệt mã đặt chỗ tại quầy.</span>
-                  </p>
-                )}
                 {res.status === 'CONFIRMED' && (
                   <p className="text-[11px] text-sky-700 flex items-center space-x-1">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Đã được duyệt — dùng mã QR vào cổng để vào bãi, ô đỗ đang được giữ cho xe.</span>
+                    <span>Đã giữ chỗ — dùng mã QR vào cổng để vào bãi, ô đỗ đang được giữ cho xe.</span>
                   </p>
                 )}
               </div>
 
               {/* Action Buttons */}
               <div className="flex items-center space-x-2 shrink-0">
-                {/* QR xác nhận đặt chỗ: xuất trình tại quầy để duyệt (PENDING) */}
-                {res.status === 'PENDING' && (
-                  <button
-                    onClick={() =>
-                      onOpenQRModal(
-                        res.confirm_code || res.reservation_code,
-                        `QR Xác Nhận Đặt Chỗ: ${res.reservation_code}`,
-                        `Ô đỗ: ${res.slot_code} • Biển số: ${res.plate_number} • Xuất trình tại quầy`,
-                        'CONFIRM'
-                      )
-                    }
-                    className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center space-x-1.5 cursor-pointer"
-                  >
-                    <QrCode className="w-4 h-4" />
-                    <span>QR Xác Nhận Đặt Chỗ</span>
-                  </button>
-                )}
-
-                {/* QR vào cổng: chỉ hợp lệ sau khi đã duyệt (CONFIRMED) */}
+                {/* QR vào cổng: đặt chỗ đã tự động có hiệu lực (CONFIRMED) */}
                 {res.status === 'CONFIRMED' && (
                   <button
                     onClick={() =>
@@ -233,7 +202,7 @@ export const CustomerReservationsView: React.FC<CustomerReservationsViewProps> =
                   </button>
                 )}
 
-                {(res.status === 'PENDING' || res.status === 'CONFIRMED') && (
+                {res.status === 'CONFIRMED' && (
                   <button
                     onClick={() => {
                       if (window.confirm(`Bạn có chắc chắn muốn hủy đặt chỗ ${res.reservation_code}?`)) {
