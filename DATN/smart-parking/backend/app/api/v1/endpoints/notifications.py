@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -21,6 +21,8 @@ class NotificationCreate(BaseModel):
 
 
 class NotificationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     user_id: uuid.UUID
     title: str
@@ -28,9 +30,6 @@ class NotificationOut(BaseModel):
     type: str
     is_read: bool
     created_at: datetime
-
-    class Config:
-        from_attributes = True
 
 
 @router.get("/notifications", response_model=List[NotificationOut])

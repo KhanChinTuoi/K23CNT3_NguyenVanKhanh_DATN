@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Union, Optional
 from jose import jwt
 from passlib.context import CryptContext
@@ -21,17 +21,18 @@ def create_access_token(
     subject: Union[str, Any], roles: list, expires_delta: Optional[timedelta] = None
 ) -> str:
     """Tạo JWT token chứa user_id và roles"""
+    now = datetime.now(timezone.utc)
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = now + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(
+        expire = now + timedelta(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
     to_encode = {
         "exp": expire,
         "sub": str(subject),
         "roles": roles,
-        "iat": datetime.utcnow(),
+        "iat": now,
     }
     encoded_jwt = jwt.encode(
         to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM

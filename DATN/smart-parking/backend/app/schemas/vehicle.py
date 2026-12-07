@@ -1,7 +1,7 @@
 from typing import Optional
 from datetime import datetime
 import uuid
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class VehicleBase(BaseModel):
@@ -16,10 +16,9 @@ class VehicleCreate(VehicleBase):
 
 
 class VehicleOut(VehicleBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     user_id: uuid.UUID
     plate_normalized: str
     created_at: datetime
-
-    class Config:
-        from_attributes = True

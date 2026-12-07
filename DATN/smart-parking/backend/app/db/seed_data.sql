@@ -13,10 +13,10 @@ ON CONFLICT (code) DO NOTHING;
 -- 2. KHỞI TẠO TÀI KHOẢN MẪU
 -- Mật khẩu mặc định: "Admin@123"
 INSERT INTO users (id, email, password_hash, full_name, phone_number, status) VALUES 
-('11111111-1111-1111-1111-111111111111', 'admin@parking.vn', '$2b$12$K8yR2u/74u1YFq71dZf3s.z645ZJ57MszR10Mh2LdKxT1eF8vV8dK', 'Trần Quản Trị (Admin)', '0901234567', 'ACTIVE'),
-('22222222-2222-2222-2222-222222222222', 'staff01@parking.vn', '$2b$12$K8yR2u/74u1YFq71dZf3s.z645ZJ57MszR10Mh2LdKxT1eF8vV8dK', 'Nguyễn Văn An (Staff Cổng 1)', '0912345678', 'ACTIVE'),
-('33333333-3333-3333-3333-333333333333', 'customer01@gmail.com', '$2b$12$K8yR2u/74u1YFq71dZf3s.z645ZJ57MszR10Mh2LdKxT1eF8vV8dK', 'Lê Khách Hàng (Xe Ô tô)', '0988888888', 'ACTIVE'),
-('44444444-4444-4444-4444-444444444444', 'customer02@gmail.com', '$2b$12$K8yR2u/74u1YFq71dZf3s.z645ZJ57MszR10Mh2LdKxT1eF8vV8dK', 'Phạm Thị Mai (Xe máy)', '0977777777', 'ACTIVE')
+('11111111-1111-1111-1111-111111111111', 'admin@parking.vn', '$2b$12$.fLrB9RGvwiHruhMYzo6qeGB.E7QakcU.tLhsylIZsSNgju.eO48m', 'Trần Quản Trị (Admin)', '0901234567', 'ACTIVE'),
+('22222222-2222-2222-2222-222222222222', 'staff01@parking.vn', '$2b$12$.fLrB9RGvwiHruhMYzo6qeGB.E7QakcU.tLhsylIZsSNgju.eO48m', 'Nguyễn Văn An (Staff Cổng 1)', '0912345678', 'ACTIVE'),
+('33333333-3333-3333-3333-333333333333', 'customer01@gmail.com', '$2b$12$.fLrB9RGvwiHruhMYzo6qeGB.E7QakcU.tLhsylIZsSNgju.eO48m', 'Lê Khách Hàng (Xe Ô tô)', '0988888888', 'ACTIVE'),
+('44444444-4444-4444-4444-444444444444', 'customer02@gmail.com', '$2b$12$.fLrB9RGvwiHruhMYzo6qeGB.E7QakcU.tLhsylIZsSNgju.eO48m', 'Phạm Thị Mai (Xe máy)', '0977777777', 'ACTIVE')
 ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO user_roles (user_id, role_id) VALUES 
@@ -60,7 +60,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO pricing_rules (id, parking_lot_id, name, vehicle_type, calculation_type, rate, block_minutes, grace_period_minutes, min_fee, max_fee_per_day, effective_from, is_active) VALUES 
 ('eeeeeee1-eeee-eeee-eeee-eeeeeeeeeeee', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Biểu giá Xe máy tiêu chuẩn', 'MOTORBIKE', 'HOURLY', 5000.00, 60, 15, 5000.00, 30000.00, '2026-01-01 00:00:00+07', TRUE),
 ('eeeeeee2-eeee-eeee-eeee-eeeeeeeeeeee', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Biểu giá Ô tô 4 chỗ tiêu chuẩn', 'CAR_4_SEAT', 'HOURLY', 20000.00, 60, 15, 20000.00, 150000.00, '2026-01-01 00:00:00+07', TRUE),
-('eeeeeee3-eeee-eeee-eeee-eeeeeeeeeeee', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Biểu giá Ô tô 7 chỗ & SUV', 'CAR_7_SEAT', 'HOURLY', 25000.00, 60, 15, 25000.00, 20000.00, '2026-01-01 00:00:00+07', TRUE)
+('eeeeeee3-eeee-eeee-eeee-eeeeeeeeeeee', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Biểu giá Ô tô 7 chỗ & SUV', 'CAR_7_SEAT', 'HOURLY', 25000.00, 60, 15, 25000.00, 200000.00, '2026-01-01 00:00:00+07', TRUE)
 ON CONFLICT DO NOTHING;
 
 -- 5. KHỞI TẠO PHƯƠNG TIỆN CỦA KHÁCH HÀNG

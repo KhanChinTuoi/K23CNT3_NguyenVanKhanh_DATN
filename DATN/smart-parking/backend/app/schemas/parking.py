@@ -1,10 +1,12 @@
 from typing import Optional, List
 from datetime import datetime
 import uuid
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class ParkingSlotOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     zone_id: uuid.UUID
     code: str
@@ -12,22 +14,20 @@ class ParkingSlotOut(BaseModel):
     status: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class ParkingZoneOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     floor_id: uuid.UUID
     name: str
     description: Optional[str] = None
     slots: List[ParkingSlotOut] = []
 
-    class Config:
-        from_attributes = True
-
 
 class ParkingFloorOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     parking_lot_id: uuid.UUID
     name: str
@@ -35,11 +35,10 @@ class ParkingFloorOut(BaseModel):
     status: str
     zones: List[ParkingZoneOut] = []
 
-    class Config:
-        from_attributes = True
-
 
 class ParkingLotOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     name: str
     address: str
@@ -47,6 +46,3 @@ class ParkingLotOut(BaseModel):
     total_capacity: int
     status: str
     available_slots: Optional[int] = 0
-
-    class Config:
-        from_attributes = True

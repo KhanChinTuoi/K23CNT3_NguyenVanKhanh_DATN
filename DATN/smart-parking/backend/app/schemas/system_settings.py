@@ -1,8 +1,10 @@
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SystemSettingsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     max_reservation_lead_hours: int
     check_in_grace_period_minutes: int
     exit_grace_period_minutes: int
@@ -10,9 +12,6 @@ class SystemSettingsOut(BaseModel):
     hotline: str
     address: str
     tax_code: Optional[str] = None
-
-    class Config:
-        from_attributes = True
 
 
 class SystemSettingsUpdate(BaseModel):

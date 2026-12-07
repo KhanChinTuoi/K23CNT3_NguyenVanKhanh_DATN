@@ -1,7 +1,7 @@
 from typing import Optional, List
 from datetime import datetime
 import uuid
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class ReservationCreate(BaseModel):
@@ -28,6 +28,8 @@ class ReservationCreate(BaseModel):
 
 class ReservationOut(BaseModel):
     """Schema trả về thông tin đặt chỗ."""
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     reservation_code: str
     user_id: uuid.UUID
@@ -39,9 +41,6 @@ class ReservationOut(BaseModel):
     status: str
     cancellation_reason: Optional[str] = None
     created_at: datetime
-
-    class Config:
-        from_attributes = True
 
 
 class ReservationCancel(BaseModel):

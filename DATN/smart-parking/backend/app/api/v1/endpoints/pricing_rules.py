@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -15,6 +15,21 @@ router = APIRouter()
 
 VALID_VEHICLE_TYPES = {"MOTORBIKE", "CAR_4_SEAT", "CAR_7_SEAT"}
 VALID_CALC_TYPES = {"HOURLY", "BLOCK", "DAILY"}
+
+
+def _validate_pricing_bounds(
+    calculation_type: str,
+    rate: Decimal,
+    min_fee: Decimal,
+    max_fee_per_day: Optional[Decimal],
+) -> None:
+    """Đảm bảo giá trần ngày không mâu thuẫn với phí tối thiểu và đơn giá cơ bản."""
+    if max_fee_per_day is None:
+        return
+    if max_fee_per_day < min_fee:
+        raise ValueError("Giá trần ngày (max_fee_per_day) không được nhỏ hơn phí tối thiểu (min_fee).")
+    if calculation_type in {"HOURLY", "BLOCK"} and max_fee_per_day < rate:
+        raise ValueError("Giá trần ngày (max_fee_per_day) không được nhỏ hơn đơn giá cơ bản (rate).")
 
 
 class PricingRuleCreate(BaseModel):
@@ -46,6 +61,13 @@ class PricingRuleCreate(BaseModel):
         if value not in VALID_CALC_TYPES:
             raise ValueError("Kiểu tính phí không hợp lệ (HOURLY, BLOCK, DAILY).")
         return value
+
+    @model_validator(mode="after")
+    def validate_fee_consistency(self) -> "PricingRuleCreate":
+        _validate_pricing_bounds(
+            self.calculation_type, self.rate, self.min_fee, self.max_fee_per_day
+        )
+        return self
 
 
 class PricingRuleUpdate(BaseModel):
@@ -83,6 +105,8 @@ class PricingRuleUpdate(BaseModel):
 
 
 class PricingRuleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     parking_lot_id: uuid.UUID
     name: str
@@ -96,9 +120,6 @@ class PricingRuleOut(BaseModel):
     effective_from: datetime
     effective_to: Optional[datetime] = None
     is_active: bool
-
-    class Config:
-        from_attributes = True
 
 
 @router.get("/pricing-rules", response_model=List[PricingRuleOut])
@@ -160,6 +181,15 @@ def update_pricing_rule(
         payload["name"] = payload["name"].strip()
     for field, value in payload.items():
         setattr(rule, field, value)
+    try:
+        _validate_pricing_bounds(
+            rule.calculation_type,
+            Decimal(str(rule.rate)),
+            Decimal(str(rule.min_fee)),
+            Decimal(str(rule.max_fee_per_day)) if rule.max_fee_per_day is not None else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     db.commit()
     db.refresh(rule)
     return rule

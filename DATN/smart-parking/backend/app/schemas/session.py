@@ -2,7 +2,7 @@ from typing import Optional
 from datetime import datetime
 from decimal import Decimal
 import uuid
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class CheckInCreate(BaseModel):
@@ -14,6 +14,8 @@ class CheckInCreate(BaseModel):
 
 class SessionOut(BaseModel):
     """Schema trả về thông tin phiên gửi xe."""
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     session_code: str
     vehicle_id: uuid.UUID
@@ -24,12 +26,11 @@ class SessionOut(BaseModel):
     status: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class InvoiceOut(BaseModel):
     """Schema trả về thông tin hóa đơn sau check-out."""
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     invoice_code: str
     session_id: uuid.UUID
@@ -43,9 +44,6 @@ class InvoiceOut(BaseModel):
     status: str
     issued_at: datetime
     paid_at: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True
 
 
 class PaymentCreate(BaseModel):
@@ -63,6 +61,8 @@ class PaymentCreate(BaseModel):
 
 class PaymentOut(BaseModel):
     """Schema trả về thông tin thanh toán."""
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     invoice_id: uuid.UUID
     transaction_ref: str
@@ -70,9 +70,6 @@ class PaymentOut(BaseModel):
     payment_method: str
     status: str
     created_at: datetime
-
-    class Config:
-        from_attributes = True
 
 
 class InvoiceDiscountUpdate(BaseModel):

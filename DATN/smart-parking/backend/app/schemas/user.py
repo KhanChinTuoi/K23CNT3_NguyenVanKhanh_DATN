@@ -1,16 +1,15 @@
 from typing import Optional, List
 from datetime import datetime
 import uuid
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class RoleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     code: str
     name: str
-
-    class Config:
-        from_attributes = True
 
 
 class UserBase(BaseModel):
@@ -20,7 +19,24 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
-    password: str
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=150)
+    password: str = Field(min_length=6, max_length=128)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Họ tên không được để trống.")
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Mật khẩu không được chỉ gồm khoảng trắng.")
+        return value
 
 
 class UserLogin(BaseModel):
@@ -29,13 +45,12 @@ class UserLogin(BaseModel):
 
 
 class UserOut(UserBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     status: str
     roles: List[RoleOut] = []
     created_at: datetime
-
-    class Config:
-        from_attributes = True
 
 
 class Token(BaseModel):
