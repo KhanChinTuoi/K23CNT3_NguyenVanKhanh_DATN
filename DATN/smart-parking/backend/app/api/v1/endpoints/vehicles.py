@@ -1,19 +1,14 @@
 from typing import List, Optional
-import re
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 from app.db.database import get_db
-from app.models.models import Vehicle, User
+from app.models.models import User
 from app.schemas.vehicle import VehicleCreate, VehicleOut
 from app.api.v1.endpoints.auth import get_current_user, require_roles
+from app.services import vehicle_service
 
 router = APIRouter()
-
-
-def normalize_plate_number(plate: str) -> str:
-    """Chuẩn hóa biển số xe: loại bỏ dấu cách, gạch nối, dấu chấm và viết hoa"""
-    return re.sub(r"[^A-Za-z0-9]", "", plate).upper()
 
 
 @router.get("/vehicles", response_model=List[VehicleOut])
@@ -25,13 +20,7 @@ def get_vehicles(
     """
     Tra cứu danh sách phương tiện đã đăng ký trong hệ thống.
     """
-    roles = {role.code for role in current_user.roles}
-    if not roles.intersection({"ADMIN", "STAFF"}):
-        user_id = current_user.id
-    query = db.query(Vehicle)
-    if user_id:
-        query = query.filter(Vehicle.user_id == user_id)
-    return query.order_by(Vehicle.created_at.desc()).all()
+    return vehicle_service.list_vehicles(db, current_user=current_user, user_id=user_id)
 
 
 @router.post("/vehicles", response_model=VehicleOut, status_code=status.HTTP_201_CREATED)
@@ -43,40 +32,14 @@ def create_vehicle(
     """
     Đăng ký phương tiện mới cho khách hàng (Chuẩn hóa biển số chống trùng lặp).
     """
-    user_id = current_user.id
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Không tìm thấy người dùng sở hữu phương tiện này."
-        )
-
-    norm_plate = normalize_plate_number(vehicle_in.plate_number)
-    if not norm_plate:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Biển số xe không hợp lệ."
-        )
-
-    existing = db.query(Vehicle).filter(Vehicle.plate_normalized == norm_plate).first()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Biển số xe '{vehicle_in.plate_number}' (chuẩn hóa: {norm_plate}) đã được đăng ký trên hệ thống."
-        )
-
-    new_vehicle = Vehicle(
-        user_id=user_id,
-        plate_number=vehicle_in.plate_number.strip().upper(),
-        plate_normalized=norm_plate,
+    return vehicle_service.create_vehicle(
+        db,
+        current_user=current_user,
+        plate_number=vehicle_in.plate_number,
         type=vehicle_in.type,
         brand_model=vehicle_in.brand_model,
-        color=vehicle_in.color
+        color=vehicle_in.color,
     )
-    db.add(new_vehicle)
-    db.commit()
-    db.refresh(new_vehicle)
-    return new_vehicle
 
 
 @router.patch("/vehicles/{vehicle_id}", response_model=VehicleOut)
@@ -86,25 +49,15 @@ def update_vehicle(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("CUSTOMER", "ADMIN")),
 ):
-    vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
-    if not vehicle:
-        raise HTTPException(status_code=404, detail="Không tìm thấy phương tiện.")
-    if vehicle.user_id != current_user.id and "ADMIN" not in {r.code for r in current_user.roles}:
-        raise HTTPException(status_code=403, detail="Bạn không có quyền sửa phương tiện này.")
-    normalized = normalize_plate_number(vehicle_in.plate_number)
-    if not normalized:
-        raise HTTPException(status_code=400, detail="Biển số xe không hợp lệ.")
-    duplicate = db.query(Vehicle).filter(Vehicle.plate_normalized == normalized, Vehicle.id != vehicle.id).first()
-    if duplicate:
-        raise HTTPException(status_code=409, detail="Biển số xe đã được đăng ký.")
-    vehicle.plate_number = vehicle_in.plate_number.strip().upper()
-    vehicle.plate_normalized = normalized
-    vehicle.type = vehicle_in.type
-    vehicle.brand_model = vehicle_in.brand_model
-    vehicle.color = vehicle_in.color
-    db.commit()
-    db.refresh(vehicle)
-    return vehicle
+    return vehicle_service.update_vehicle(
+        db,
+        current_user=current_user,
+        vehicle_id=vehicle_id,
+        plate_number=vehicle_in.plate_number,
+        type=vehicle_in.type,
+        brand_model=vehicle_in.brand_model,
+        color=vehicle_in.color,
+    )
 
 
 @router.delete("/vehicles/{vehicle_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -113,12 +66,4 @@ def delete_vehicle(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("CUSTOMER", "ADMIN")),
 ):
-    vehicle = db.query(Vehicle).filter(Vehicle.id == vehicle_id).first()
-    if not vehicle:
-        raise HTTPException(status_code=404, detail="Không tìm thấy phương tiện.")
-    if vehicle.user_id != current_user.id and "ADMIN" not in {r.code for r in current_user.roles}:
-        raise HTTPException(status_code=403, detail="Bạn không có quyền xóa phương tiện này.")
-    if vehicle.reservations or vehicle.sessions:
-        raise HTTPException(status_code=409, detail="Không thể xóa phương tiện đã có đặt chỗ hoặc lịch sử gửi xe.")
-    db.delete(vehicle)
-    db.commit()
+    vehicle_service.delete_vehicle(db, current_user=current_user, vehicle_id=vehicle_id)

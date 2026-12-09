@@ -1,0 +1,16 @@
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*$py.class
+
+# ===== Môi trường ảo =====
+.venv/
+venv/
+env/
+
+# ===== Cache công cụ & kiểm thử =====
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/

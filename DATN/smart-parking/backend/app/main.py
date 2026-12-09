@@ -1,7 +1,9 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.api.v1.api import api_router
+from app.services.exceptions import ServiceError
 
 # Khởi tạo FastAPI app
 app = FastAPI(
@@ -24,6 +26,12 @@ app.add_middleware(
 
 # Gắn toàn bộ router v1
 app.include_router(api_router, prefix=settings.API_V1_STR)
+
+
+@app.exception_handler(ServiceError)
+async def service_error_handler(_request: Request, exc: ServiceError) -> JSONResponse:
+    """Ánh xạ ngoại lệ nghiệp vụ từ tầng service sang phản hồi HTTP tương ứng."""
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
 @app.get("/")

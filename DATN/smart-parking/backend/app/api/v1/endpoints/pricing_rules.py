@@ -1,35 +1,21 @@
 from typing import List, Optional
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models.models import PricingRule, ParkingLot, Invoice, User
+from app.models.models import User
 from app.api.v1.endpoints.auth import require_roles
+from app.services import pricing_rule_service
 
 router = APIRouter()
 
 VALID_VEHICLE_TYPES = {"MOTORBIKE", "CAR_4_SEAT", "CAR_7_SEAT"}
 VALID_CALC_TYPES = {"HOURLY", "BLOCK", "DAILY"}
-
-
-def _validate_pricing_bounds(
-    calculation_type: str,
-    rate: Decimal,
-    min_fee: Decimal,
-    max_fee_per_day: Optional[Decimal],
-) -> None:
-    """Đảm bảo giá trần ngày không mâu thuẫn với phí tối thiểu và đơn giá cơ bản."""
-    if max_fee_per_day is None:
-        return
-    if max_fee_per_day < min_fee:
-        raise ValueError("Giá trần ngày (max_fee_per_day) không được nhỏ hơn phí tối thiểu (min_fee).")
-    if calculation_type in {"HOURLY", "BLOCK"} and max_fee_per_day < rate:
-        raise ValueError("Giá trần ngày (max_fee_per_day) không được nhỏ hơn đơn giá cơ bản (rate).")
 
 
 class PricingRuleCreate(BaseModel):
@@ -64,7 +50,7 @@ class PricingRuleCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_fee_consistency(self) -> "PricingRuleCreate":
-        _validate_pricing_bounds(
+        pricing_rule_service.validate_pricing_bounds(
             self.calculation_type, self.rate, self.min_fee, self.max_fee_per_day
         )
         return self
@@ -130,12 +116,9 @@ def list_pricing_rules(
     _admin: User = Depends(require_roles("ADMIN")),
 ):
     """Lấy danh sách biểu giá (lọc theo bãi xe nếu cần)."""
-    query = db.query(PricingRule)
-    if parking_lot_id:
-        query = query.filter(PricingRule.parking_lot_id == parking_lot_id)
-    if active_only:
-        query = query.filter(PricingRule.is_active.is_(True))
-    return query.order_by(PricingRule.created_at.desc()).all()
+    return pricing_rule_service.list_pricing_rules(
+        db, parking_lot_id=parking_lot_id, active_only=active_only
+    )
 
 
 @router.post("/pricing-rules", response_model=PricingRuleOut, status_code=status.HTTP_201_CREATED)
@@ -144,11 +127,10 @@ def create_pricing_rule(
     db: Session = Depends(get_db),
     _admin: User = Depends(require_roles("ADMIN")),
 ):
-    if not db.query(ParkingLot).filter(ParkingLot.id == body.parking_lot_id).first():
-        raise HTTPException(status_code=404, detail="Không tìm thấy bãi xe.")
-    rule = PricingRule(
+    return pricing_rule_service.create_pricing_rule(
+        db,
         parking_lot_id=body.parking_lot_id,
-        name=body.name.strip(),
+        name=body.name,
         vehicle_type=body.vehicle_type,
         calculation_type=body.calculation_type,
         rate=body.rate,
@@ -156,14 +138,10 @@ def create_pricing_rule(
         grace_period_minutes=body.grace_period_minutes,
         min_fee=body.min_fee,
         max_fee_per_day=body.max_fee_per_day,
-        effective_from=body.effective_from or datetime.now(timezone.utc),
+        effective_from=body.effective_from,
         effective_to=body.effective_to,
         is_active=body.is_active,
     )
-    db.add(rule)
-    db.commit()
-    db.refresh(rule)
-    return rule
 
 
 @router.patch("/pricing-rules/{rule_id}", response_model=PricingRuleOut)
@@ -173,26 +151,9 @@ def update_pricing_rule(
     db: Session = Depends(get_db),
     _admin: User = Depends(require_roles("ADMIN")),
 ):
-    rule = db.query(PricingRule).filter(PricingRule.id == rule_id).with_for_update().first()
-    if not rule:
-        raise HTTPException(status_code=404, detail="Không tìm thấy biểu giá.")
-    payload = body.model_dump(exclude_unset=True)
-    if "name" in payload and payload["name"] is not None:
-        payload["name"] = payload["name"].strip()
-    for field, value in payload.items():
-        setattr(rule, field, value)
-    try:
-        _validate_pricing_bounds(
-            rule.calculation_type,
-            Decimal(str(rule.rate)),
-            Decimal(str(rule.min_fee)),
-            Decimal(str(rule.max_fee_per_day)) if rule.max_fee_per_day is not None else None,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    db.commit()
-    db.refresh(rule)
-    return rule
+    return pricing_rule_service.update_pricing_rule(
+        db, rule_id=rule_id, changes=body.model_dump(exclude_unset=True)
+    )
 
 
 @router.delete("/pricing-rules/{rule_id}")
@@ -202,14 +163,4 @@ def delete_pricing_rule(
     _admin: User = Depends(require_roles("ADMIN")),
 ):
     """Xóa biểu giá. Nếu đã từng dùng cho hóa đơn thì chỉ vô hiệu hóa để giữ lịch sử."""
-    rule = db.query(PricingRule).filter(PricingRule.id == rule_id).with_for_update().first()
-    if not rule:
-        raise HTTPException(status_code=404, detail="Không tìm thấy biểu giá.")
-    referenced = db.query(Invoice).filter(Invoice.pricing_rule_id == rule_id).count()
-    if referenced:
-        rule.is_active = False
-        db.commit()
-        return {"success": True, "message": "Biểu giá đã được dùng cho hóa đơn nên chỉ vô hiệu hóa (giữ lịch sử).", "soft_deleted": True}
-    db.delete(rule)
-    db.commit()
-    return {"success": True, "message": "Đã xóa biểu giá.", "soft_deleted": False}
+    return pricing_rule_service.delete_pricing_rule(db, rule_id=rule_id)

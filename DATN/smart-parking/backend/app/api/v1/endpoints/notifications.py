@@ -2,13 +2,14 @@ from typing import List
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models.models import Notification, User
+from app.models.models import User
 from app.api.v1.endpoints.auth import get_current_user
+from app.services import notification_service
 
 router = APIRouter()
 
@@ -39,10 +40,9 @@ def list_my_notifications(
     current_user: User = Depends(get_current_user),
 ):
     """Danh sách thông báo của chính người dùng đang đăng nhập."""
-    query = db.query(Notification).filter(Notification.user_id == current_user.id)
-    if unread_only:
-        query = query.filter(Notification.is_read.is_(False))
-    return query.order_by(Notification.created_at.desc()).all()
+    return notification_service.list_my_notifications(
+        db, current_user=current_user, unread_only=unread_only
+    )
 
 
 @router.patch("/notifications/{notification_id}/read", response_model=NotificationOut)
@@ -51,17 +51,9 @@ def mark_notification_read(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    notification = (
-        db.query(Notification)
-        .filter(Notification.id == notification_id, Notification.user_id == current_user.id)
-        .first()
+    return notification_service.mark_notification_read(
+        db, current_user=current_user, notification_id=notification_id
     )
-    if not notification:
-        raise HTTPException(status_code=404, detail="Không tìm thấy thông báo.")
-    notification.is_read = True
-    db.commit()
-    db.refresh(notification)
-    return notification
 
 
 @router.patch("/notifications/read-all")
@@ -69,12 +61,7 @@ def mark_all_notifications_read(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    updated = (
-        db.query(Notification)
-        .filter(Notification.user_id == current_user.id, Notification.is_read.is_(False))
-        .update({Notification.is_read: True}, synchronize_session=False)
-    )
-    db.commit()
+    updated = notification_service.mark_all_notifications_read(db, current_user=current_user)
     return {"success": True, "updated": updated}
 
 
@@ -85,15 +72,10 @@ def create_notification(
     _current_user: User = Depends(get_current_user),
 ):
     """Tạo thông báo cho một người dùng (dùng cho hệ thống/ADMIN)."""
-    if not db.query(User).filter(User.id == body.user_id).first():
-        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    notification = Notification(
+    return notification_service.create_notification(
+        db,
         user_id=body.user_id,
-        title=body.title.strip(),
-        content=body.content.strip(),
-        type=body.type.strip().upper() if body.type else "INFO",
+        title=body.title,
+        content=body.content,
+        type=body.type,
     )
-    db.add(notification)
-    db.commit()
-    db.refresh(notification)
-    return notification

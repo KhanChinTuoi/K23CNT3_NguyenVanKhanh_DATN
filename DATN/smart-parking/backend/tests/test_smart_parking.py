@@ -2,6 +2,8 @@ import os
 import sys
 import json
 import base64
+import inspect
+import importlib
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -50,7 +52,7 @@ from app.models.models import (  # noqa: E402
     UserRole,
     Vehicle,
 )
-from app.api.v1.endpoints.sessions import _calculate_fee  # noqa: E402
+from app.services.pricing_service import calculate_fee  # noqa: E402
 
 
 # Engine & SessionLocal riêng cho CSDL test cô lập (đủ pool cho kiểm thử đồng thời)
@@ -638,7 +640,7 @@ class TestReservationsAndGiST:
 
 # ==============================================================================
 # MODULE 3: VẬN HÀNH CỔNG VÀO/RA, TÍNH PHÍ TỰ ĐỘNG & THANH TOÁN
-# Kỹ thuật: State Transition, E2E Flow, White-box Branch Coverage + BVA (_calculate_fee),
+# Kỹ thuật: State Transition, E2E Flow, White-box Branch Coverage + BVA (calculate_fee),
 #           Decision Table (Discount & Payment)
 # ==============================================================================
 
@@ -771,10 +773,10 @@ class TestSessionsPricingAndPayment:
     def test_tc_fee_02_hourly_boundary_rounding(self, client, db):
         """TC-FEE-02 (BVA + White-box HOURLY): 16 phút -> 1h (20k), 60 phút -> 1h (20k), 61 phút -> 2h (40k)."""
         rule = db.query(PricingRule).filter(PricingRule.vehicle_type == "CAR_4_SEAT").first()
-        assert _calculate_fee(rule, 15) == Decimal("0.00")
-        assert _calculate_fee(rule, 16) == Decimal("20000.00")
-        assert _calculate_fee(rule, 60) == Decimal("20000.00")
-        assert _calculate_fee(rule, 61) == Decimal("40000.00")
+        assert calculate_fee(rule, 15) == Decimal("0.00")
+        assert calculate_fee(rule, 16) == Decimal("20000.00")
+        assert calculate_fee(rule, 60) == Decimal("20000.00")
+        assert calculate_fee(rule, 61) == Decimal("40000.00")
 
     def test_tc_fee_03_whitebox_block_and_daily_and_daily_cap(self, db):
         """TC-FEE-03 (White-box Branch Coverage): Phủ nhánh BLOCK, DAILY và giá trần max_fee_per_day."""
@@ -790,8 +792,8 @@ class TestSessionsPricingAndPayment:
             max_fee_per_day=Decimal("50000.00"),
             effective_from=datetime.now(timezone.utc),
         )
-        assert _calculate_fee(block_rule, 45) == Decimal("20000.00")
-        assert _calculate_fee(block_rule, 300) == Decimal("50000.00")  # Bị chặn trần ngày
+        assert calculate_fee(block_rule, 45) == Decimal("20000.00")
+        assert calculate_fee(block_rule, 300) == Decimal("50000.00")  # Bị chặn trần ngày
 
         daily_rule = PricingRule(
             parking_lot_id=uuid.uuid4(),
@@ -805,8 +807,8 @@ class TestSessionsPricingAndPayment:
             max_fee_per_day=None,
             effective_from=datetime.now(timezone.utc),
         )
-        assert _calculate_fee(daily_rule, 1440) == Decimal("120000.00")
-        assert _calculate_fee(daily_rule, 1441) == Decimal("240000.00")
+        assert calculate_fee(daily_rule, 1440) == Decimal("120000.00")
+        assert calculate_fee(daily_rule, 1441) == Decimal("240000.00")
 
     def test_tc_fee_04_car_7_seat_seed_pricing_consistency(self, client, db):
         """TC-FEE-04 (Seed Data & Business Consistency): Xe 7 chỗ đỗ 1 giờ theo bảng giá seed (rate=25,000, min=25,000) phải tính >= 25,000."""
@@ -1341,4 +1343,59 @@ class TestJWTSecurityAndAccessControl:
                 headers=_auth_header(tok),
             ).status_code == 403
             assert client.get("/api/v1/admin/audit-logs", headers=_auth_header(tok)).status_code == 403
+
+
+# ==============================================================================
+# MODULE 6: KIẾN TRÚC TẦNG SERVICE (SERVICE LAYER ARCHITECTURE GUARD)
+# Kỹ thuật: Contract Testing (hàm công khai tồn tại) + Layering Guard (không phụ thuộc web)
+# ==============================================================================
+
+# Hợp đồng công khai của từng module service — chốt sau refactor Router → Service → Model.
+SERVICE_CONTRACT = {
+    "auth_service": ["register_user", "authenticate", "create_token_for_user"],
+    "parking_service": [
+        "create_parking_lot", "update_parking_lot", "create_floor", "create_zone",
+        "create_slot", "update_slot_status", "list_active_lots", "list_slots_by_lot",
+        "list_floors_by_lot", "list_zones_by_floor",
+    ],
+    "vehicle_service": [
+        "normalize_plate_number", "list_vehicles", "create_vehicle", "update_vehicle", "delete_vehicle",
+    ],
+    "reservation_service": [
+        "check_slot_conflict", "expire_stale_reservations", "create_reservation", "cancel_reservation",
+    ],
+    "session_service": ["check_in", "check_out", "pay_invoice", "apply_invoice_discount"],
+    "pricing_service": [
+        "calculate_fee", "build_pricing_snapshot", "resolve_pricing_rule", "resolve_pricing_for_slot",
+    ],
+    "pricing_rule_service": [
+        "validate_pricing_bounds", "list_pricing_rules", "create_pricing_rule",
+        "update_pricing_rule", "delete_pricing_rule",
+    ],
+    "system_settings_service": ["get_or_create_settings", "update_settings"],
+    "user_service": ["list_users", "update_user_roles", "update_user_status"],
+    "notification_service": [
+        "list_my_notifications", "mark_notification_read",
+        "mark_all_notifications_read", "create_notification",
+    ],
+    "report_service": ["dashboard", "list_audit_logs"],
+}
+
+
+class TestServiceLayerArchitecture:
+    def test_all_service_modules_expose_expected_public_functions(self):
+        """Mỗi module service phải công khai đúng các hàm nghiệp vụ đã chốt."""
+        for module_name, functions in SERVICE_CONTRACT.items():
+            module = importlib.import_module(f"app.services.{module_name}")
+            for func_name in functions:
+                func = getattr(module, func_name, None)
+                assert callable(func), f"{module_name} thiếu hàm công khai '{func_name}'."
+
+    def test_service_layer_is_decoupled_from_web_layer(self):
+        """Tầng service không được import FastAPI/HTTPException — mọi lỗi đi qua ServiceError."""
+        for module_name in SERVICE_CONTRACT:
+            module = importlib.import_module(f"app.services.{module_name}")
+            source = inspect.getsource(module)
+            assert "fastapi" not in source.lower(), f"{module_name} phụ thuộc tầng web (fastapi)."
+            assert "HTTPException" not in source, f"{module_name} ném HTTPException thay vì ServiceError."
 
