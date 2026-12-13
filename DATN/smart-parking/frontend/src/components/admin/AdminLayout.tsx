@@ -546,6 +546,24 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     );
   };
 
+  const handleDeleteUser = async (userId: string) => {
+    const target = users.find((u) => u.id === userId);
+    if (!target) return;
+
+    if (apiClient.hasRealToken() && isAdmin) {
+      try {
+        await apiClient.deleteUser(userId);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể xóa tài khoản người dùng.');
+        return;
+      }
+    }
+
+    setUsers((prev) => prev.filter((u) => u.id !== userId));
+    setVehicles((prev) => prev.filter((v) => v.user_id !== userId));
+    addAuditLog('XÓA_NGƯỜI_DÙNG', 'User', userId, `Xóa tài khoản ${target.full_name} (${target.email})`);
+  };
+
   // Handlers for Pricing Rules
   const handleAddPricingRule = async (ruleData: Omit<PricingRule, 'id'>) => {
     if (apiClient.hasRealToken()) {
@@ -1137,9 +1155,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           {allowedTab === 'users' && (
             <UsersView
               users={users}
+              currentUserId={currentUser?.id}
               onAddUser={handleAddUser}
               onToggleUserStatus={handleToggleUserStatus}
               onChangeUserRole={handleChangeUserRole}
+              onDeleteUser={handleDeleteUser}
             />
           )}
 

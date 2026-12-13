@@ -1,11 +1,11 @@
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models.models import Reservation, User
+from app.models.models import User
 from app.schemas.reservation import ReservationCreate, ReservationOut, ReservationCancel
 from app.api.v1.endpoints.auth import require_roles
 from app.services import reservation_service
@@ -43,11 +43,9 @@ def get_my_reservations(
     Lấy danh sách đặt chỗ của người dùng hiện tại.
     Có thể lọc theo status: CONFIRMED, CANCELLED, EXPIRED, CHECKED_IN
     """
-    reservation_service.expire_stale_reservations(db)
-    query = db.query(Reservation).filter(Reservation.user_id == current_user.id)
-    if status_filter:
-        query = query.filter(Reservation.status == status_filter.upper())
-    return query.order_by(Reservation.created_at.desc()).all()
+    return reservation_service.list_my_reservations(
+        db, current_user=current_user, status_filter=status_filter
+    )
 
 
 @router.get("/reservations/{reservation_id}", response_model=ReservationOut)
@@ -57,14 +55,9 @@ def get_reservation_detail(
     current_user: User = Depends(require_roles("CUSTOMER")),
 ):
     """Lấy chi tiết một đặt chỗ theo ID."""
-    reservation_service.expire_stale_reservations(db)
-    reservation = db.query(Reservation).filter(
-        Reservation.id == reservation_id,
-        Reservation.user_id == current_user.id,
-    ).first()
-    if not reservation:
-        raise HTTPException(status_code=404, detail="Không tìm thấy đặt chỗ")
-    return reservation
+    return reservation_service.get_reservation_detail(
+        db, current_user=current_user, reservation_id=reservation_id
+    )
 
 
 @router.delete("/reservations/{reservation_id}", response_model=ReservationOut)

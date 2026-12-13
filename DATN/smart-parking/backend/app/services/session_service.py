@@ -3,6 +3,7 @@ import secrets
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
+from typing import List
 
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,7 @@ from app.models.models import (
 )
 from app.services.exceptions import ServiceError
 from app.services.pricing_service import calculate_fee, resolve_pricing_for_slot
+from app.services.reservation_service import expire_stale_reservations
 
 
 def check_in(
@@ -267,4 +269,39 @@ def apply_invoice_discount(
 
     db.commit()
     db.refresh(invoice)
+    return invoice
+
+
+def _is_staff_or_admin(user: User) -> bool:
+    """Kiểm tra người dùng có vai trò STAFF hoặc ADMIN (xem toàn bộ)."""
+    return any(role.code in {"STAFF", "ADMIN"} for role in user.roles)
+
+
+def list_my_sessions(db: Session, *, current_user: User) -> List[ParkingSession]:
+    """Danh sách phiên gửi xe; CUSTOMER chỉ thấy phiên của mình, STAFF/ADMIN thấy toàn bộ."""
+    # Dọn các đặt chỗ quá hạn trước khi trả dữ liệu để trạng thái luôn chính xác.
+    expire_stale_reservations(db)
+    query = db.query(ParkingSession).join(Vehicle, ParkingSession.vehicle_id == Vehicle.id)
+    if not _is_staff_or_admin(current_user):
+        query = query.filter(Vehicle.user_id == current_user.id)
+    return query.order_by(ParkingSession.entry_at.desc()).all()
+
+
+def list_invoices(db: Session, *, current_user: User) -> List[Invoice]:
+    """Danh sách hóa đơn; CUSTOMER chỉ thấy hóa đơn của mình, STAFF/ADMIN thấy toàn bộ."""
+    query = db.query(Invoice).join(ParkingSession).join(Vehicle)
+    if not _is_staff_or_admin(current_user):
+        query = query.filter(Vehicle.user_id == current_user.id)
+    return query.order_by(Invoice.issued_at.desc()).all()
+
+
+def get_invoice(db: Session, *, current_user: User, invoice_id: uuid.UUID) -> Invoice:
+    """Lấy chi tiết hóa đơn theo ID; CUSTOMER chỉ xem được hóa đơn thuộc về mình."""
+    invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not invoice:
+        raise ServiceError(404, "Không tìm thấy hóa đơn")
+    session = db.query(ParkingSession).filter(ParkingSession.id == invoice.session_id).first()
+    vehicle = db.query(Vehicle).filter(Vehicle.id == session.vehicle_id).first() if session else None
+    if not vehicle or (vehicle.user_id != current_user.id and not _is_staff_or_admin(current_user)):
+        raise ServiceError(403, "Bạn không có quyền xem hóa đơn này.")
     return invoice

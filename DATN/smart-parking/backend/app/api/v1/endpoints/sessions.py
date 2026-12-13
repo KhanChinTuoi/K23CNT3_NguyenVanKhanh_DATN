@@ -1,16 +1,16 @@
 import uuid
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models.models import Invoice, ParkingSession, Vehicle, User
+from app.models.models import User
 from app.schemas.session import (
     CheckInCreate, SessionOut, InvoiceOut, PaymentCreate, PaymentOut, InvoiceDiscountUpdate
 )
 from app.api.v1.endpoints.auth import get_current_user, require_roles
-from app.services import reservation_service, session_service
+from app.services import session_service
 
 router = APIRouter()
 
@@ -54,21 +54,12 @@ def get_my_sessions(
     current_user: User = Depends(get_current_user),
 ):
     """Lấy danh sách phiên gửi xe của người dùng hiện tại."""
-    # Dọn các đặt chỗ quá hạn trước khi trả dữ liệu để trạng thái luôn chính xác.
-    reservation_service.expire_stale_reservations(db)
-    query = db.query(ParkingSession).join(Vehicle, ParkingSession.vehicle_id == Vehicle.id)
-    if not {role.code for role in current_user.roles}.intersection({"STAFF", "ADMIN"}):
-        query = query.filter(Vehicle.user_id == current_user.id)
-    sessions = query.order_by(ParkingSession.entry_at.desc()).all()
-    return sessions
+    return session_service.list_my_sessions(db, current_user=current_user)
 
 
 @router.get("/invoices", response_model=List[InvoiceOut])
 def list_invoices(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    query = db.query(Invoice).join(ParkingSession).join(Vehicle)
-    if not {role.code for role in current_user.roles}.intersection({"STAFF", "ADMIN"}):
-        query = query.filter(Vehicle.user_id == current_user.id)
-    return query.order_by(Invoice.issued_at.desc()).all()
+    return session_service.list_invoices(db, current_user=current_user)
 
 
 @router.post("/invoices/{invoice_id}/pay", response_model=PaymentOut)
@@ -119,12 +110,4 @@ def get_invoice(
     current_user: User = Depends(get_current_user),
 ):
     """Lấy chi tiết hóa đơn theo ID."""
-    invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
-    if not invoice:
-        raise HTTPException(status_code=404, detail="Không tìm thấy hóa đơn")
-    session = db.query(ParkingSession).filter(ParkingSession.id == invoice.session_id).first()
-    vehicle = db.query(Vehicle).filter(Vehicle.id == session.vehicle_id).first() if session else None
-    roles = {role.code for role in current_user.roles}
-    if not vehicle or (vehicle.user_id != current_user.id and not roles.intersection({"STAFF", "ADMIN"})):
-        raise HTTPException(status_code=403, detail="Bạn không có quyền xem hóa đơn này.")
-    return invoice
+    return session_service.get_invoice(db, current_user=current_user, invoice_id=invoice_id)

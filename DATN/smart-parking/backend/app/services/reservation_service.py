@@ -2,7 +2,7 @@
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import List, Optional
 
 from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
@@ -221,4 +221,35 @@ def cancel_reservation(
 
     db.commit()
     db.refresh(reservation)
+    return reservation
+
+
+def list_my_reservations(
+    db: Session,
+    *,
+    current_user: User,
+    status_filter: Optional[str] = None,
+) -> List[Reservation]:
+    """Danh sách đặt chỗ của người dùng hiện tại (lọc theo status nếu có)."""
+    expire_stale_reservations(db)
+    query = db.query(Reservation).filter(Reservation.user_id == current_user.id)
+    if status_filter:
+        query = query.filter(Reservation.status == status_filter.upper())
+    return query.order_by(Reservation.created_at.desc()).all()
+
+
+def get_reservation_detail(
+    db: Session,
+    *,
+    current_user: User,
+    reservation_id: uuid.UUID,
+) -> Reservation:
+    """Lấy chi tiết một đặt chỗ thuộc về người dùng hiện tại."""
+    expire_stale_reservations(db)
+    reservation = db.query(Reservation).filter(
+        Reservation.id == reservation_id,
+        Reservation.user_id == current_user.id,
+    ).first()
+    if not reservation:
+        raise ServiceError(404, "Không tìm thấy đặt chỗ")
     return reservation

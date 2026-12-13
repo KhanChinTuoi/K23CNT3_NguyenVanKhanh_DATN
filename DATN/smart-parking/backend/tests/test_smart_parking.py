@@ -1362,9 +1362,13 @@ SERVICE_CONTRACT = {
         "normalize_plate_number", "list_vehicles", "create_vehicle", "update_vehicle", "delete_vehicle",
     ],
     "reservation_service": [
-        "check_slot_conflict", "expire_stale_reservations", "create_reservation", "cancel_reservation",
+        "check_slot_conflict", "expire_stale_reservations", "create_reservation",
+        "cancel_reservation", "list_my_reservations", "get_reservation_detail",
     ],
-    "session_service": ["check_in", "check_out", "pay_invoice", "apply_invoice_discount"],
+    "session_service": [
+        "check_in", "check_out", "pay_invoice", "apply_invoice_discount",
+        "list_my_sessions", "list_invoices", "get_invoice",
+    ],
     "pricing_service": [
         "calculate_fee", "build_pricing_snapshot", "resolve_pricing_rule", "resolve_pricing_for_slot",
     ],

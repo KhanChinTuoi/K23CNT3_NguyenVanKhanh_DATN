@@ -423,6 +423,10 @@ export const apiClient = {
     });
   },
 
+  deleteUser(userId: string): Promise<void> {
+    return requestJson<void>(`/users/${userId}`, { method: 'DELETE' });
+  },
+
   // ─── System Settings (Cấu hình hệ thống) ─────────────────────────────────────
   getSystemSettings(): Promise<SystemSettings> {
     return requestJson<SystemSettings>('/settings');

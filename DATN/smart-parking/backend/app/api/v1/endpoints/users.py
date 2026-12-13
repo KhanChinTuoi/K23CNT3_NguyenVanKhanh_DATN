@@ -1,7 +1,7 @@
 from typing import List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -53,3 +53,13 @@ def update_user_status(
 ):
     """Khóa / mở / vô hiệu hóa tài khoản người dùng."""
     return user_service.update_user_status(db, user_id=user_id, status=body.status)
+
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(
+    user_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_roles("ADMIN")),
+):
+    """Xóa vĩnh viễn tài khoản người dùng (chỉ ADMIN)."""
+    user_service.delete_user(db, user_id=user_id, actor_id=current_admin.id)

@@ -5,7 +5,7 @@ from typing import List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.models import Role, User, UserRole
+from app.models.models import Notification, ParkingSession, Reservation, Role, User, UserRole, Vehicle
 from app.services.exceptions import ServiceError
 
 VALID_ROLE_CODES = {"ADMIN", "STAFF", "CUSTOMER"}
@@ -69,3 +69,36 @@ def update_user_status(db: Session, *, user_id: uuid.UUID, status: str) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+
+def delete_user(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    actor_id: Optional[uuid.UUID] = None,
+) -> None:
+    """Xóa vĩnh viễn một tài khoản người dùng (chỉ ADMIN).
+
+    Chặn xóa khi tài khoản còn dữ liệu nghiệp vụ ràng buộc (đặt chỗ, lịch sử gửi xe)
+    để bảo toàn lịch sử giao dịch và tránh vi phạm khóa ngoại RESTRICT.
+    Xe và phân quyền của tài khoản được xóa theo quan hệ cascade; nhật ký audit
+    được giữ lại với actor_id = NULL.
+    """
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise ServiceError(404, "Không tìm thấy người dùng.")
+
+    if actor_id is not None and user.id == actor_id:
+        raise ServiceError(400, "Bạn không thể xóa tài khoản đang đăng nhập của chính mình.")
+
+    if db.query(Reservation).filter(Reservation.user_id == user.id).first():
+        raise ServiceError(409, "Không thể xóa tài khoản đã có dữ liệu đặt chỗ.")
+
+    vehicle_ids = [row[0] for row in db.query(Vehicle.id).filter(Vehicle.user_id == user.id).all()]
+    if vehicle_ids and db.query(ParkingSession).filter(ParkingSession.vehicle_id.in_(vehicle_ids)).first():
+        raise ServiceError(409, "Không thể xóa tài khoản đã có lịch sử gửi xe.")
+
+    # Thông báo có khóa ngoại NOT NULL nên phải dọn trước khi xóa tài khoản.
+    db.query(Notification).filter(Notification.user_id == user.id).delete(synchronize_session=False)
+    db.delete(user)
+    db.commit()
