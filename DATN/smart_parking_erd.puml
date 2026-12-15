@@ -1,15 +1,20 @@
 @startuml
-!define Table(name,desc) class name as "desc" << (T,#FFAAAA) >>
-!define primary_key(x) <b>PK: x</b>
-!define foreign_key(x) <i>FK: x</i>
-!define unique_key(x) <u>UQ: x</u>
+' ==============================================================================
+' ER DIAGRAM - HE THONG QUAN LY BAI DO XE THONG MINH (SMART PARKING)
+' Nguon doi chieu: backend/app/db/schema.sql (18 bang)
+' Quy uoc: '*' = NOT NULL, <<PK>> khoa chinh, <<FK>> khoa ngoai, <<UQ>> duy nhat
+' ==============================================================================
 
 skinparam linetype ortho
 skinparam packageStyle rectangle
 skinparam shadowing false
 skinparam roundcorner 8
-skinparam defaultFontName "Segoe UI", Arial, sans-serif
+skinparam defaultFontName "Segoe UI"
 skinparam defaultFontSize 11
+
+' ------------------------------------------------------------------------------
+' 1. TAI KHOAN & PHAN QUYEN
+' ------------------------------------------------------------------------------
 
 entity "roles" as roles {
     * id : INT <<PK>>
@@ -17,7 +22,7 @@ entity "roles" as roles {
     * code : VARCHAR(50) <<UQ>>
     * name : VARCHAR(100)
     description : TEXT
-    created_at : TIMESTAMPTZ
+    * created_at : TIMESTAMPTZ
 }
 
 entity "users" as users {
@@ -28,16 +33,66 @@ entity "users" as users {
     * full_name : VARCHAR(150)
     phone_number : VARCHAR(20)
     * status : VARCHAR(30)
-    created_at : TIMESTAMPTZ
-    updated_at : TIMESTAMPTZ
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
 }
 
 entity "user_roles" as user_roles {
     * user_id : UUID <<PK, FK>>
     * role_id : INT <<PK, FK>>
     --
-    assigned_at : TIMESTAMPTZ
+    * assigned_at : TIMESTAMPTZ
 }
+
+' ------------------------------------------------------------------------------
+' 2. HA TANG BAI XE, TANG, KHU VUC & O DO
+' ------------------------------------------------------------------------------
+
+entity "parking_lots" as parking_lots {
+    * id : UUID <<PK>>
+    --
+    * name : VARCHAR(150)
+    * address : TEXT
+    description : TEXT
+    * total_capacity : INT
+    * status : VARCHAR(30)
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
+}
+
+entity "parking_floors" as parking_floors {
+    * id : UUID <<PK>>
+    --
+    * parking_lot_id : UUID <<FK>>
+    * name : VARCHAR(100)
+    * floor_number : INT
+    * status : VARCHAR(30)
+    * created_at : TIMESTAMPTZ
+}
+
+entity "parking_zones" as parking_zones {
+    * id : UUID <<PK>>
+    --
+    * floor_id : UUID <<FK>>
+    * name : VARCHAR(100)
+    description : TEXT
+    * created_at : TIMESTAMPTZ
+}
+
+entity "parking_slots" as parking_slots {
+    * id : UUID <<PK>>
+    --
+    * zone_id : UUID <<FK>>
+    * code : VARCHAR(50)
+    * vehicle_type : VARCHAR(50)
+    * status : VARCHAR(30)
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
+}
+
+' ------------------------------------------------------------------------------
+' 3. QUAN LY PHUONG TIEN
+' ------------------------------------------------------------------------------
 
 entity "vehicles" as vehicles {
     * id : UUID <<PK>>
@@ -48,49 +103,13 @@ entity "vehicles" as vehicles {
     * type : VARCHAR(50)
     brand_model : VARCHAR(100)
     color : VARCHAR(50)
-    created_at : TIMESTAMPTZ
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
 }
 
-entity "parking_lots" as parking_lots {
-    * id : UUID <<PK>>
-    --
-    * name : VARCHAR(150)
-    * address : TEXT
-    description : TEXT
-    * total_capacity : INT
-    * status : VARCHAR(30)
-    created_at : TIMESTAMPTZ
-}
-
-entity "parking_floors" as parking_floors {
-    * id : UUID <<PK>>
-    --
-    * parking_lot_id : UUID <<FK>>
-    * name : VARCHAR(100)
-    * floor_number : INT
-    status : VARCHAR(30)
-    created_at : TIMESTAMPTZ
-}
-
-entity "parking_zones" as parking_zones {
-    * id : UUID <<PK>>
-    --
-    * floor_id : UUID <<FK>>
-    * name : VARCHAR(100)
-    description : TEXT
-    created_at : TIMESTAMPTZ
-}
-
-entity "parking_slots" as parking_slots {
-    * id : UUID <<PK>>
-    --
-    * zone_id : UUID <<FK>>
-    * code : VARCHAR(50)
-    * vehicle_type : VARCHAR(50)
-    * status : VARCHAR(30)
-    created_at : TIMESTAMPTZ
-    updated_at : TIMESTAMPTZ
-}
+' ------------------------------------------------------------------------------
+' 4. TINH PHI & BIEU GIA
+' ------------------------------------------------------------------------------
 
 entity "pricing_rules" as pricing_rules {
     * id : UUID <<PK>>
@@ -107,7 +126,12 @@ entity "pricing_rules" as pricing_rules {
     * effective_from : TIMESTAMPTZ
     effective_to : TIMESTAMPTZ
     * is_active : BOOLEAN
+    * created_at : TIMESTAMPTZ
 }
+
+' ------------------------------------------------------------------------------
+' 5. DAT CHO TRUOC
+' ------------------------------------------------------------------------------
 
 entity "reservations" as reservations {
     * id : UUID <<PK>>
@@ -120,8 +144,14 @@ entity "reservations" as reservations {
     * end_at : TIMESTAMPTZ
     check_in_deadline : TIMESTAMPTZ
     * status : VARCHAR(30)
-    created_at : TIMESTAMPTZ
+    cancellation_reason : TEXT
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
 }
+
+' ------------------------------------------------------------------------------
+' 6. XE VAO/RA & PHIEN GUI XE
+' ------------------------------------------------------------------------------
 
 entity "parking_sessions" as parking_sessions {
     * id : UUID <<PK>>
@@ -136,7 +166,13 @@ entity "parking_sessions" as parking_sessions {
     exit_plate_photo_url : TEXT
     * status : VARCHAR(30)
     notes : TEXT
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
 }
+
+' ------------------------------------------------------------------------------
+' 7. HOA DON & THANH TOAN
+' ------------------------------------------------------------------------------
 
 entity "invoices" as invoices {
     * id : UUID <<PK>>
@@ -150,7 +186,7 @@ entity "invoices" as invoices {
     * discount : NUMERIC(12,2)
     * total_amount : NUMERIC(12,2)
     * status : VARCHAR(30)
-    issued_at : TIMESTAMPTZ
+    * issued_at : TIMESTAMPTZ
     paid_at : TIMESTAMPTZ
 }
 
@@ -163,8 +199,12 @@ entity "payments" as payments {
     * payment_method : VARCHAR(50)
     * status : VARCHAR(30)
     provider_response : JSONB
-    created_at : TIMESTAMPTZ
+    * created_at : TIMESTAMPTZ
 }
+
+' ------------------------------------------------------------------------------
+' 8. THIET BI IOT MO PHONG & SU KIEN
+' ------------------------------------------------------------------------------
 
 entity "devices" as devices {
     * id : UUID <<PK>>
@@ -176,6 +216,7 @@ entity "devices" as devices {
     * status : VARCHAR(30)
     ip_address : VARCHAR(50)
     last_heartbeat_at : TIMESTAMPTZ
+    * created_at : TIMESTAMPTZ
 }
 
 entity "sensor_events" as sensor_events {
@@ -185,8 +226,12 @@ entity "sensor_events" as sensor_events {
     slot_id : UUID <<FK>>
     * event_type : VARCHAR(50)
     payload : JSONB
-    created_at : TIMESTAMPTZ
+    * created_at : TIMESTAMPTZ
 }
+
+' ------------------------------------------------------------------------------
+' 9. NHAT KY THAO TAC, THONG BAO & CAU HINH
+' ------------------------------------------------------------------------------
 
 entity "audit_logs" as audit_logs {
     * id : BIGINT <<PK>>
@@ -199,15 +244,43 @@ entity "audit_logs" as audit_logs {
     new_values : JSONB
     reason : TEXT
     ip_address : VARCHAR(50)
-    created_at : TIMESTAMPTZ
+    * created_at : TIMESTAMPTZ
 }
 
-' Relationships
+entity "notifications" as notifications {
+    * id : UUID <<PK>>
+    --
+    * user_id : UUID <<FK>>
+    * title : VARCHAR(200)
+    * content : TEXT
+    * type : VARCHAR(50)
+    * is_read : BOOLEAN
+    * created_at : TIMESTAMPTZ
+}
+
+entity "system_settings" as system_settings {
+    * id : INT <<PK>>
+    --
+    * max_reservation_lead_hours : INT
+    * check_in_grace_period_minutes : INT
+    * exit_grace_period_minutes : INT
+    * company_name : VARCHAR(200)
+    * hotline : VARCHAR(50)
+    * address : TEXT
+    tax_code : VARCHAR(50)
+    * updated_at : TIMESTAMPTZ
+}
+
+' ------------------------------------------------------------------------------
+' RELATIONSHIPS
+' ------------------------------------------------------------------------------
+
 users ||--o{ user_roles
 roles ||--o{ user_roles
 users ||--o{ vehicles
 users ||--o{ reservations
-users ||--o{ audit_logs
+users |o--o{ audit_logs
+users ||--o{ notifications
 
 parking_lots ||--o{ parking_floors
 parking_floors ||--o{ parking_zones
@@ -228,5 +301,17 @@ invoices ||--o{ payments
 
 devices ||--o{ sensor_events
 parking_slots |o--o{ devices
+parking_slots |o--o{ sensor_events
+
+note bottom of reservations
+  Rang buoc EXCLUDE USING gist
+  (slot_id =, tstzrange(start_at, end_at) &&)
+  WHERE status = 'CONFIRMED'
+  -> chan dat trung mot o do cung thoi diem.
+end note
+
+note bottom of system_settings
+  Bang singleton tham so nghiep vu, CHECK (id = 1).
+end note
 
 @enduml

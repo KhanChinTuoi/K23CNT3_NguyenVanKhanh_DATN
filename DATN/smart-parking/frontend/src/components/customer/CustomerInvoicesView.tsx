@@ -36,7 +36,7 @@ export const CustomerInvoicesView: React.FC<CustomerInvoicesViewProps> = ({
     const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
 <title>Biên lai ${inv.invoice_code}</title>
 <style>
-body{font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:24px auto;color:#0f172a}
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;max-width:560px;margin:24px auto;color:#0f172a}
 h1{font-size:18px;margin:0}
 .muted{color:#64748b;font-size:12px}
 table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}

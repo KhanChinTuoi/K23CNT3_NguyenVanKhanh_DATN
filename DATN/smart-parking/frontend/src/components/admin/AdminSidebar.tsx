@@ -137,8 +137,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         {/* Brand Header */}
         <div className="h-16 px-6 border-b border-slate-800/80 flex items-center justify-between bg-slate-950/40">
           <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white font-extrabold text-lg shadow-md shadow-blue-500/20">
-              P
+            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
+              <Car className="w-5 h-5" />
             </div>
             <div>
               <div className="text-sm font-bold text-white tracking-tight flex items-center space-x-1.5">

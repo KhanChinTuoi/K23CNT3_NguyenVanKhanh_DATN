@@ -60,7 +60,7 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-xs">
+    <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-sm">
       <div className="max-w-[1680px] mx-auto px-4 sm:px-6 2xl:px-5">
         <div className="min-h-16 flex items-center justify-between gap-3 py-2">
           {/* Brand Logo */}
@@ -69,8 +69,8 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
               onClick={() => onTabChange('home')}
               className="flex items-center gap-2.5 text-left cursor-pointer"
             >
-              <div className="w-9 h-9 shrink-0 rounded-xl bg-blue-600 flex items-center justify-center text-white font-extrabold text-lg shadow-sm">
-                P
+              <div className="w-9 h-9 shrink-0 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-sm">
+                <Car className="w-5 h-5" />
               </div>
               <div className="min-w-0">
                 <span className="flex items-center gap-1.5 whitespace-nowrap font-extrabold text-slate-900 tracking-tight text-sm sm:text-base">
@@ -85,7 +85,7 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
           </div>
 
           {/* Desktop Navigation */}
-          <nav className="hidden 2xl:flex min-w-0 flex-1 items-center justify-center gap-1">
+          <nav className="hidden lg:flex min-w-0 flex-1 items-center justify-center gap-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -112,7 +112,7 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
             {isAdmin && (
               <button
                 onClick={onSwitchToAdmin}
-                className="hidden 2xl:flex items-center space-x-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-xs transition cursor-pointer"
+                className="hidden lg:flex items-center space-x-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-sm transition cursor-pointer"
                 title="Chuyển sang góc nhìn Quản trị viên"
               >
                 <Shield className="w-3.5 h-3.5 text-blue-400" />
