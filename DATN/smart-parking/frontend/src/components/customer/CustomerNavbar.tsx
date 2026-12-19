@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { 
   Car, CalendarClock, Receipt, CircleDollarSign, 
-  Bell, LogOut, Menu, X, Shield, LayoutDashboard, QrCode, CheckCheck
+  Bell, LogOut, Menu, X, Shield, LayoutDashboard, QrCode, CheckCheck, UserCircle
 } from 'lucide-react';
 import { AppNotification, User } from '../../types';
 
-export type CustomerTab = 'home' | 'booking' | 'vehicles' | 'reservations' | 'invoices' | 'pricing';
+export type CustomerTab = 'home' | 'booking' | 'vehicles' | 'reservations' | 'invoices' | 'pricing' | 'profile';
 
 interface CustomerNavbarProps {
   activeTab: CustomerTab;
@@ -57,6 +57,7 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
     { id: 'reservations' as CustomerTab, label: 'Lịch sử đặt chỗ', icon: QrCode },
     { id: 'invoices' as CustomerTab, label: 'Hóa đơn & Lịch sử', icon: Receipt },
     { id: 'pricing' as CustomerTab, label: 'Bảng giá', icon: CircleDollarSign },
+    { id: 'profile' as CustomerTab, label: 'Tài khoản', icon: UserCircle },
   ];
 
   return (
@@ -85,7 +86,7 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
           </div>
 
           {/* Desktop Navigation */}
-          <nav className="hidden lg:flex min-w-0 flex-1 items-center justify-center gap-1">
+          <nav className="hidden xl:flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -112,7 +113,7 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
             {isAdmin && (
               <button
                 onClick={onSwitchToAdmin}
-                className="hidden lg:flex items-center space-x-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-sm transition cursor-pointer"
+                className="hidden xl:flex items-center space-x-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-950 text-white text-xs font-semibold rounded-lg shadow-sm transition cursor-pointer"
                 title="Chuyển sang góc nhìn Quản trị viên"
               >
                 <Shield className="w-3.5 h-3.5 text-blue-400" />
@@ -192,7 +193,7 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
               onClick={onLogout}
               title="Đăng xuất"
               aria-label="Đăng xuất"
-              className="hidden 2xl:flex h-11 w-11 items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+              className="hidden xl:flex h-11 w-11 items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -200,7 +201,7 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
             {/* Mobile Hamburger Button */}
             <button
               onClick={() => setIsMobileOpen(!isMobileOpen)}
-              className="flex 2xl:hidden h-11 w-11 items-center justify-center text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+              className="flex xl:hidden h-11 w-11 items-center justify-center text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
               aria-label={isMobileOpen ? 'Đóng menu' : 'Mở menu'}
               aria-expanded={isMobileOpen}
               aria-controls="customer-mobile-menu"
@@ -213,7 +214,7 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
 
       {/* Mobile Drawer Menu */}
       {isMobileOpen && (
-        <div id="customer-mobile-menu" className="2xl:hidden bg-white border-b border-slate-200 px-4 py-3 space-y-1">
+        <div id="customer-mobile-menu" className="xl:hidden bg-white border-b border-slate-200 px-4 py-3 space-y-1 max-h-[calc(100vh-4rem)] overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

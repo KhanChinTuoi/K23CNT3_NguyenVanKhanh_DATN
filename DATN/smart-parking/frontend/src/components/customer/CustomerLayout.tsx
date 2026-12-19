@@ -9,6 +9,7 @@ import { CustomerVehiclesView } from './CustomerVehiclesView';
 import { CustomerReservationsView } from './CustomerReservationsView';
 import { CustomerInvoicesView } from './CustomerInvoicesView';
 import { CustomerPricingView } from './CustomerPricingView';
+import { CustomerProfileView } from './CustomerProfileView';
 
 import {
   User, Vehicle, ParkingSlot, ParkingSession,
@@ -164,12 +165,15 @@ interface CustomerLayoutProps {
   currentUser?: User;
   onLogout: () => void;
   onSwitchToAdmin: () => void;
+  /** Đồng bộ người dùng sau khi đổi email/mật khẩu lên state của App */
+  onUserUpdated?: (user: User) => void;
 }
 
 export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
   currentUser = DEFAULT_CUSTOMER_USER,
   onLogout,
   onSwitchToAdmin,
+  onUserUpdated,
 }) => {
   // ── Tab state ──────────────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState<CustomerTab>('home');
@@ -773,6 +777,16 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
           <CustomerPricingView
             pricingRules={pricingRules}
           />
+        );
+
+      case 'profile':
+        return (
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
+            <CustomerProfileView
+              currentUser={currentUser}
+              onUserUpdated={(user) => onUserUpdated?.(user)}
+            />
+          </div>
         );
 
       default:

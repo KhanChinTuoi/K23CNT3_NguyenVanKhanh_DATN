@@ -29,8 +29,30 @@ const DEFAULT_SEED_PASSWORD =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_DEMO_PASSWORD ||
   'Admin@123';
 
+/**
+ * Storage đang giữ phiên đăng nhập hiện tại.
+ * "Ghi nhớ đăng nhập" => phiên nằm ở localStorage (duy trì sau khi đóng trình duyệt);
+ * không ghi nhớ => phiên nằm ở sessionStorage (hết khi đóng tab/trình duyệt).
+ */
+function getSessionStore(): Storage {
+  return localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) ? localStorage : sessionStorage;
+}
+
+/** Ghi phiên đăng nhập vào đúng storage theo lựa chọn "ghi nhớ", đồng thời dọn phiên ở storage còn lại. */
+function writeSession(token: string, user: User, remember: boolean): void {
+  const target = remember ? localStorage : sessionStorage;
+  const other = remember ? sessionStorage : localStorage;
+  other.removeItem(STORAGE_KEYS.AUTH_TOKEN);
+  other.removeItem(STORAGE_KEYS.AUTH_USER);
+  target.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
+  target.setItem(STORAGE_KEYS.AUTH_USER, JSON.stringify(user));
+}
+
 function getAuthToken(): string | null {
-  return localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
+  return (
+    localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) ??
+    sessionStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)
+  );
 }
 
 function getAuthHeaders(): Record<string, string> {
@@ -78,6 +100,28 @@ function saveRegisteredCredential(email: string, password: string): void {
   const credentials = getRegisteredCredentials();
   credentials[email.trim().toLowerCase()] = password;
   localStorage.setItem(STORAGE_KEYS.REGISTERED_CREDENTIALS, JSON.stringify(credentials));
+}
+
+/** Đổi khóa email trong kho thông tin đăng nhập cục bộ (giữ nguyên mật khẩu). */
+function renameRegisteredCredential(oldEmail: string, newEmail: string): void {
+  const credentials = getRegisteredCredentials();
+  const oldKey = oldEmail.trim().toLowerCase();
+  const newKey = newEmail.trim().toLowerCase();
+  if (oldKey === newKey) return;
+
+  if (Object.prototype.hasOwnProperty.call(credentials, oldKey)) {
+    credentials[newKey] = credentials[oldKey];
+    delete credentials[oldKey];
+    localStorage.setItem(STORAGE_KEYS.REGISTERED_CREDENTIALS, JSON.stringify(credentials));
+  }
+}
+
+/**
+ * Mật khẩu hiện hành của một tài khoản.
+ * Ưu tiên mật khẩu người dùng đã tự đổi; nếu chưa từng đổi thì dùng mật khẩu seed mặc định.
+ */
+export function getEffectivePasswordForEmail(email: string): string {
+  return getRegisteredCredentials()[email.trim().toLowerCase()] ?? DEFAULT_SEED_PASSWORD;
 }
 
 /**
@@ -156,7 +200,7 @@ export const apiClient = {
     return res.json();
   },
 
-  async login(email: string, password: string): Promise<AuthToken> {
+  async login(email: string, password: string, remember = false): Promise<AuthToken> {
     let data: AuthToken;
 
     try {
@@ -205,8 +249,8 @@ export const apiClient = {
       ip_address: '127.0.0.1',
     });
 
-    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, data.access_token);
-    localStorage.setItem(STORAGE_KEYS.AUTH_USER, JSON.stringify(userWithLogin));
+    // "Ghi nhớ đăng nhập": lưu phiên bền (localStorage); ngược lại chỉ lưu trong phiên tab (sessionStorage)
+    writeSession(data.access_token, userWithLogin, remember);
 
     return {
       ...data,
@@ -297,17 +341,109 @@ export const apiClient = {
       });
     }
 
-    localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-    localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+    [localStorage, sessionStorage].forEach((store) => {
+      store.removeItem(STORAGE_KEYS.AUTH_TOKEN);
+      store.removeItem(STORAGE_KEYS.AUTH_USER);
+    });
   },
 
   getCurrentUser(): User | null {
     try {
-      const userStr = localStorage.getItem(STORAGE_KEYS.AUTH_USER);
+      const userStr =
+        localStorage.getItem(STORAGE_KEYS.AUTH_USER) ??
+        sessionStorage.getItem(STORAGE_KEYS.AUTH_USER);
       return userStr ? (JSON.parse(userStr) as User) : null;
     } catch {
       return null;
     }
+  },
+
+  /** Lưu người dùng hiện tại vào phiên đăng nhập và kho dữ liệu dùng chung. */
+  saveCurrentUser(user: User): void {
+    getSessionStore().setItem(STORAGE_KEYS.AUTH_USER, JSON.stringify(user));
+    upsertUserInStore(user);
+  },
+
+  /** Đổi họ tên của tài khoản đang đăng nhập. */
+  async updateMyName(fullName: string): Promise<User> {
+    const current = this.getCurrentUser();
+    if (!current) {
+      throw new Error('Bạn cần đăng nhập để thực hiện thao tác này.');
+    }
+
+    const trimmed = fullName.trim();
+    let updated: User;
+
+    if (this.hasRealToken()) {
+      updated = await requestJson<User>('/auth/me/name', {
+        method: 'PATCH',
+        body: JSON.stringify({ full_name: trimmed }),
+      });
+    } else {
+      // Nhánh offline: cập nhật trực tiếp kho dữ liệu cục bộ
+      updated = { ...current, full_name: trimmed };
+    }
+
+    this.saveCurrentUser(updated);
+    return updated;
+  },
+
+  /** Đổi email của tài khoản đang đăng nhập (chỉ chặn trùng email). */
+  async updateMyEmail(email: string): Promise<User> {
+    const current = this.getCurrentUser();
+    if (!current) {
+      throw new Error('Bạn cần đăng nhập để thực hiện thao tác này.');
+    }
+
+    const trimmed = email.trim();
+    let updated: User;
+
+    if (this.hasRealToken()) {
+      updated = await requestJson<User>('/auth/me/email', {
+        method: 'PATCH',
+        body: JSON.stringify({ email: trimmed }),
+      });
+    } else {
+      // Nhánh offline: cập nhật trực tiếp kho dữ liệu cục bộ
+      const normalized = trimmed.toLowerCase();
+      const duplicated = getStoredUsers().some(
+        (u) => u.id !== current.id && u.email.trim().toLowerCase() === normalized
+      );
+      if (duplicated) {
+        throw new Error('Email này đã được sử dụng trên hệ thống.');
+      }
+      updated = { ...current, email: trimmed };
+    }
+
+    if (updated.email.trim().toLowerCase() !== current.email.trim().toLowerCase()) {
+      renameRegisteredCredential(current.email, updated.email);
+      // Đồng bộ email đã ghi nhớ ở màn hình đăng nhập để không hiển thị email cũ
+      const remembered = localStorage.getItem(STORAGE_KEYS.REMEMBER_EMAIL);
+      if (remembered && remembered.trim().toLowerCase() === current.email.trim().toLowerCase()) {
+        localStorage.setItem(STORAGE_KEYS.REMEMBER_EMAIL, updated.email);
+      }
+    }
+    this.saveCurrentUser(updated);
+    return updated;
+  },
+
+  /** Đổi mật khẩu của tài khoản đang đăng nhập. */
+  async updateMyPassword(newPassword: string): Promise<void> {
+    const current = this.getCurrentUser();
+    if (!current) {
+      throw new Error('Bạn cần đăng nhập để thực hiện thao tác này.');
+    }
+
+    if (this.hasRealToken()) {
+      await requestJson<{ success: boolean; message: string }>('/auth/me/password', {
+        method: 'PATCH',
+        body: JSON.stringify({ new_password: newPassword }),
+      });
+      return;
+    }
+
+    // Nhánh offline: cập nhật mật khẩu trong kho thông tin đăng nhập cục bộ
+    saveRegisteredCredential(current.email, newPassword);
   },
 
   // ─── Parking Infrastructure ──────────────────────────────────────────────────

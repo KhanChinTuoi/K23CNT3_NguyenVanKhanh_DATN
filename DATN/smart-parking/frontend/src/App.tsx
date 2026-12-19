@@ -50,6 +50,11 @@ export default function App() {
     }
   };
 
+  // Đồng bộ người dùng sau khi đổi email/mật khẩu ở Customer Portal
+  const handleUserUpdated = (user: User) => {
+    setCurrentUser(user);
+  };
+
   // Nếu đang ở cổng quản trị và đã đăng nhập
   if (viewMode === 'ADMIN' && currentUser) {
     const isAdmin = currentUser.roles.some((r) => r.code === 'ADMIN');
@@ -92,6 +97,7 @@ export default function App() {
         currentUser={currentUser}
         onLogout={handleLogout}
         onSwitchToAdmin={handleSwitchToAdmin}
+        onUserUpdated={handleUserUpdated}
       />
     );
   }

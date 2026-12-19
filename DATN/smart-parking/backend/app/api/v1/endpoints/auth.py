@@ -6,7 +6,9 @@ from jose import JWTError, jwt
 
 from app.db.database import get_db
 from app.models.models import User
-from app.schemas.user import UserCreate, UserLogin, Token, UserOut
+from app.schemas.user import (
+    UserCreate, UserLogin, Token, UserOut, UserEmailUpdate, UserNameUpdate, UserPasswordUpdate,
+)
 from app.core.config import settings
 from app.services import auth_service
 
@@ -79,3 +81,40 @@ def login(user_in: UserLogin, db: Session = Depends(get_db)):
     user = auth_service.authenticate(db, email=user_in.email, password=user_in.password)
     access_token = auth_service.create_token_for_user(user)
     return Token(access_token=access_token, token_type="bearer", user=user)
+
+
+@router.patch("/me/name", response_model=UserOut)
+def update_my_name(
+    body: UserNameUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Đổi họ tên của tài khoản đang đăng nhập.
+    """
+    return auth_service.update_own_name(db, user=current_user, new_full_name=body.full_name)
+
+
+@router.patch("/me/email", response_model=UserOut)
+def update_my_email(
+    body: UserEmailUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Đổi email của tài khoản đang đăng nhập (chỉ chặn trùng email).
+    """
+    return auth_service.update_own_email(db, user=current_user, new_email=body.email)
+
+
+@router.patch("/me/password")
+def update_my_password(
+    body: UserPasswordUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Đổi mật khẩu của tài khoản đang đăng nhập.
+    """
+    auth_service.update_own_password(db, user=current_user, new_password=body.new_password)
+    return {"success": True, "message": "Cập nhật mật khẩu thành công."}

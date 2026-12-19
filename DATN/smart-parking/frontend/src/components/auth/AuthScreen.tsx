@@ -5,17 +5,16 @@ import {
   Eye,
   EyeOff,
   ArrowLeft,
-  CheckCircle2,
   AlertCircle,
   Car,
   User as UserIcon,
   Phone,
 } from 'lucide-react';
-import { apiClient } from '../../api/client';
+import { apiClient, getEffectivePasswordForEmail } from '../../api/client';
+import { getStoredUsers, STORAGE_KEYS } from '../../mock/storage';
 import { User } from '../../types';
-import { STORAGE_KEYS } from '../../mock/storage';
 
-type AuthMode = 'LOGIN' | 'REGISTER' | 'FORGOT';
+type AuthMode = 'LOGIN' | 'REGISTER';
 
 interface AuthScreenProps {
   onAuthenticated: (user: User) => void;
@@ -23,28 +22,33 @@ interface AuthScreenProps {
 
 const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
+// Tài khoản mẫu nhận diện theo id ổn định; email/mật khẩu hiển thị được đọc động
+// từ kho dữ liệu để phản ánh các thay đổi người dùng đã thực hiện (đổi email/mật khẩu).
 const DEMO_ACCOUNTS = [
-  { label: 'Admin', email: 'admin@parking.vn', role: 'ADMIN' },
-  { label: 'Staff', email: 'staff01@parking.vn', role: 'STAFF' },
-  { label: 'Khách hàng 1', email: 'customer01@gmail.com', role: 'CUSTOMER' },
-  { label: 'Khách hàng 2', email: 'customer02@gmail.com', role: 'CUSTOMER' },
+  { id: '11111111-1111-1111-1111-111111111111', label: 'Admin', email: 'admin@parking.vn' },
+  { id: '22222222-2222-2222-2222-222222222222', label: 'Staff', email: 'staff01@parking.vn' },
+  { id: '33333333-3333-3333-3333-333333333333', label: 'Khách hàng 1', email: 'customer01@gmail.com' },
+  { id: '44444444-4444-4444-4444-444444444444', label: 'Khách hàng 2', email: 'customer02@gmail.com' },
 ] as const;
+
+interface DemoAccount {
+  id: string;
+  label: string;
+  email: string;
+  password: string;
+}
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [mode, setMode] = useState<AuthMode>('LOGIN');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [forgotSent, setForgotSent] = useState(false);
 
   // Trường đăng nhập
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-
-  // Trường quên mật khẩu
-  const [forgotEmail, setForgotEmail] = useState('');
 
   // Trường đăng ký
   const [regName, setRegName] = useState('');
@@ -54,13 +58,40 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [regConfirm, setRegConfirm] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
 
-  // Khôi phục email đã ghi nhớ (nếu có)
+  // Danh sách tài khoản mẫu với email/mật khẩu hiện hành (đọc động từ kho dữ liệu)
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
+
+  // Khôi phục email đã ghi nhớ + đồng bộ tài khoản mẫu theo dữ liệu hiện tại
   useEffect(() => {
+    const users = getStoredUsers();
+
+    // Chỉ khôi phục email ghi nhớ nếu tài khoản đó vẫn còn tồn tại
+    // (tránh hiển thị lại email cũ sau khi người dùng đã đổi email)
     const saved = localStorage.getItem(STORAGE_KEYS.REMEMBER_EMAIL);
     if (saved) {
-      setEmail(saved);
-      setRemember(true);
+      const stillExists = users.some(
+        (u) => u.email.trim().toLowerCase() === saved.trim().toLowerCase()
+      );
+      if (stillExists) {
+        setEmail(saved);
+        setRemember(true);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.REMEMBER_EMAIL);
+      }
     }
+
+    setDemoAccounts(
+      DEMO_ACCOUNTS.map((acc) => {
+        const stored = users.find((u) => u.id === acc.id);
+        const currentEmail = stored?.email || acc.email;
+        return {
+          id: acc.id,
+          label: acc.label,
+          email: currentEmail,
+          password: getEffectivePasswordForEmail(currentEmail),
+        };
+      })
+    );
   }, []);
 
   const resetMessages = () => {
@@ -71,7 +102,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const switchMode = (next: AuthMode) => {
     setMode(next);
     resetMessages();
-    setForgotSent(false);
   };
 
   const persistRemember = (value: string) => {
@@ -94,7 +124,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
 
     setIsSubmitting(true);
     try {
-      const auth = await apiClient.login(email, password);
+      const auth = await apiClient.login(email, password, remember);
       persistRemember(email.trim());
       onAuthenticated(auth.user);
     } catch (err: unknown) {
@@ -106,10 +136,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     }
   };
 
-  const handleFillDemoAccount = (demoEmail: string) => {
+  const handleFillDemoAccount = (demoEmail: string, demoPassword: string) => {
     resetMessages();
     setEmail(demoEmail);
-    setPassword('Admin@123');
+    setPassword(demoPassword);
   };
 
   // Đăng ký tài khoản mới: lưu vào Backend (PostgreSQL), sau đó tự động đăng nhập
@@ -146,17 +176,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  // Quên mật khẩu: xác thực email rồi hiển thị thông báo
-  const handleForgot = (e: React.FormEvent) => {
-    e.preventDefault();
-    resetMessages();
-    if (!isEmail(forgotEmail)) {
-      setFieldErrors({ forgotEmail: 'Email không hợp lệ.' });
-      return;
-    }
-    setForgotSent(true);
   };
 
   const inputClass = (hasError: boolean) =>
@@ -236,13 +255,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           />
           Ghi nhớ đăng nhập
         </label>
-        <button
-          type="button"
-          onClick={() => switchMode('FORGOT')}
-          className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
-        >
-          Quên mật khẩu?
-        </button>
       </div>
 
       <button
@@ -268,19 +280,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       <div className="pt-4 border-t border-slate-100">
         <div className="flex items-center justify-between mb-2">
           <span className="text-[11px] font-semibold text-slate-500">
-            Điền nhanh tài khoản mẫu (MK: <code className="font-mono text-slate-700">Admin@123</code>)
+            Điền nhanh tài khoản mẫu (email &amp; mật khẩu hiện hành)
           </span>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          {DEMO_ACCOUNTS.map((acc) => (
+          {demoAccounts.map((acc) => (
             <button
-              key={acc.email}
+              key={acc.id}
               type="button"
-              onClick={() => handleFillDemoAccount(acc.email)}
+              onClick={() => handleFillDemoAccount(acc.email, acc.password)}
               className="px-2.5 py-2 text-left rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 transition cursor-pointer"
             >
               <div className="text-[11px] font-bold text-slate-800">{acc.label}</div>
               <div className="text-[10px] font-mono text-slate-500 truncate">{acc.email}</div>
+              <div className="text-[10px] font-mono text-slate-400 truncate">MK: {acc.password}</div>
             </button>
           ))}
         </div>
@@ -441,64 +454,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     </div>
   );
 
-  const renderForgot = () => (
-    <div>
-      <button
-        type="button"
-        onClick={() => switchMode('LOGIN')}
-        className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-700 mb-4 cursor-pointer"
-      >
-        <ArrowLeft className="w-3.5 h-3.5" />
-        Quay lại đăng nhập
-      </button>
-
-      <h2 className="text-base font-bold text-slate-900">Quên mật khẩu</h2>
-      <p className="text-xs text-slate-500 mt-1 mb-5">
-        Nhập email đã đăng ký, chúng tôi sẽ gửi liên kết đặt lại mật khẩu.
-      </p>
-
-      {forgotSent ? (
-        <div className="flex items-start gap-2 p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
-          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>
-            Nếu email <strong>{forgotEmail}</strong> tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được
-            gửi. Vui lòng kiểm tra hộp thư của bạn.
-          </span>
-        </div>
-      ) : (
-        <form onSubmit={handleForgot} className="space-y-4" noValidate>
-          <div>
-            <label htmlFor="forgot-email" className="block text-xs font-semibold text-slate-700 mb-1">
-              Email
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                id="forgot-email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                value={forgotEmail}
-                onChange={(e) => setForgotEmail(e.target.value)}
-                className={inputClass(!!fieldErrors.forgotEmail)}
-              />
-            </div>
-            {fieldErrors.forgotEmail && (
-              <p className="mt-1 text-[11px] text-rose-600">{fieldErrors.forgotEmail}</p>
-            )}
-          </div>
-
-          <button
-            type="submit"
-            className="w-full h-11 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition cursor-pointer"
-          >
-            Gửi liên kết đặt lại
-          </button>
-        </form>
-      )}
-    </div>
-  );
-
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <main className="flex-1 flex items-center justify-center px-4 py-10">
@@ -516,7 +471,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-7">
             {mode === 'LOGIN' && renderLogin()}
             {mode === 'REGISTER' && renderRegister()}
-            {mode === 'FORGOT' && renderForgot()}
           </div>
 
           <p className="text-center text-xs text-slate-400 mt-6">
