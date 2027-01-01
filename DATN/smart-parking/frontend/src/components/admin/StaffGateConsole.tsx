@@ -2,9 +2,13 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   QrCode, Search, CheckCircle2, XCircle,
   Car, Clock, MapPin, ArrowRight, Zap,
-  RefreshCw, Shield, Ticket, LogIn, LogOut
+  RefreshCw, Shield, Ticket, LogIn, LogOut,
+  ScanLine
 } from 'lucide-react';
-import { ParkingSlot, Reservation, ParkingSession, Vehicle, PricingRule } from '../../types';
+import { ParkingSlot, Reservation, ParkingSession, Vehicle, PricingRule, Promotion, MonthlyPass } from '../../types';
+import { QRScannerModal } from '../common/QRScannerModal';
+import { calcSessionCharge } from '../../utils/pricing';
+import { getActiveMonthlyPass, getActivePassByPlate } from '../../utils/monthlyPass';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -15,7 +19,7 @@ type VerifyResult =
   | { status: 'loading' }
   | { status: 'valid_reservation'; reservation: Reservation; slot: ParkingSlot }
   | { status: 'valid_walkin'; slot: ParkingSlot }
-  | { status: 'valid_exit'; session: ParkingSession; fee: number }
+  | { status: 'valid_exit'; session: ParkingSession; fee: number; subtotal: number; discount: number; promotionName?: string }
   | { status: 'error'; message: string };
 
 type BarrierState = 'CLOSED' | 'OPENING' | 'OPEN' | 'CLOSING';
@@ -26,6 +30,8 @@ interface StaffGateConsoleProps {
   sessions: ParkingSession[];
   vehicles: Vehicle[];
   pricingRules: PricingRule[];
+  promotions: Promotion[];
+  monthlyPasses: MonthlyPass[];
   onCheckIn: (params: {
     reservation?: Reservation;
     slot: ParkingSlot;
@@ -42,39 +48,6 @@ interface StaffGateConsoleProps {
 
 function formatVND(amount: number) {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
-}
-
-// Tính phí đỗ xe — PHẢI khớp với backend `_calculate_fee`
-// (backend/app/api/v1/endpoints/sessions.py) để số hiển thị = số thu thực tế.
-function calcFee(session: ParkingSession, rules: PricingRule[]): number {
-  const entryMs = new Date(session.entry_at).getTime();
-  const durationMin = Math.max(0, Math.floor((Date.now() - entryMs) / 60000));
-
-  const rule = rules.find(r => r.vehicle_type === session.vehicle_type) || rules[0];
-  if (!rule) return 0;
-
-  // Trong thời gian ân hạn (grace) → miễn phí hoàn toàn
-  if (durationMin <= rule.grace_period_minutes) return 0;
-
-  let fee = 0;
-  if (rule.calculation_type === 'BLOCK') {
-    const blockSize = rule.block_minutes || 60;
-    fee = Math.ceil(durationMin / blockSize) * rule.rate;
-  } else if (rule.calculation_type === 'DAILY') {
-    fee = Math.ceil(durationMin / 1440) * rule.rate;
-  } else {
-    // HOURLY (mặc định)
-    fee = Math.ceil(durationMin / 60) * rule.rate;
-  }
-
-  fee = Math.max(fee, rule.min_fee);
-
-  if (rule.max_fee_per_day) {
-    const daysCount = Math.max(1, Math.ceil(durationMin / 1440));
-    fee = Math.min(fee, rule.max_fee_per_day * daysCount);
-  }
-
-  return fee;
 }
 
 function formatDuration(entryAt: string): string {
@@ -133,6 +106,62 @@ const BarrierDisplay: React.FC<{ state: BarrierState }> = ({ state }) => {
   );
 };
 
+// ─── Gate Result Modal (xác nhận đã vào/ra bãi) ─────────────────────────────────
+
+const GateResultModal: React.FC<{
+  kind: GateMode;
+  plate: string;
+  slotCode: string;
+  fee?: number;
+  onClose: () => void;
+}> = ({ kind, plate, slotCode, fee, onClose }) => {
+  const isEntry = kind === 'ENTRY';
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-xs w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className={`px-5 py-6 text-center ${isEntry ? 'bg-emerald-50' : 'bg-blue-50'}`}>
+          <div className={`mx-auto w-14 h-14 rounded-full flex items-center justify-center ${isEntry ? 'bg-emerald-100' : 'bg-blue-100'}`}>
+            <CheckCircle2 className={`w-8 h-8 ${isEntry ? 'text-emerald-600' : 'text-blue-600'}`} />
+          </div>
+          <h3 className={`mt-3 text-lg font-extrabold ${isEntry ? 'text-emerald-900' : 'text-blue-900'}`}>
+            {isEntry ? 'XE ĐÃ VÀO BÃI' : 'XE ĐÃ RA BÃI'}
+          </h3>
+          <p className="text-xs text-slate-500 mt-1">
+            {isEntry
+              ? 'Barrier cổng VÀO đã mở — Chúc bạn gửi xe thuận lợi'
+              : 'Barrier cổng RA đã mở — Cảm ơn bạn đã sử dụng dịch vụ'}
+          </p>
+        </div>
+
+        <div className="p-5 space-y-2 text-xs">
+          <div className="flex justify-between">
+            <span className="text-slate-500">Biển số</span>
+            <span className="font-mono font-extrabold text-slate-900">{plate}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500">Ô đỗ</span>
+            <span className="font-mono font-extrabold text-slate-900">{slotCode}</span>
+          </div>
+          {!isEntry && fee !== undefined && (
+            <div className="flex justify-between">
+              <span className="text-slate-500">Phí đã thu</span>
+              <span className="font-extrabold text-emerald-700">{formatVND(fee)}</span>
+            </div>
+          )}
+          <button
+            onClick={onClose}
+            className={`w-full mt-2 py-2.5 text-white text-sm font-bold rounded-xl transition cursor-pointer ${
+              isEntry ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'
+            }`}
+          >
+            Đóng
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ─── Main Component ────────────────────────────────────────────────────────────
 
 export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
@@ -141,6 +170,8 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
   sessions,
   vehicles,
   pricingRules,
+  promotions,
+  monthlyPasses,
   onCheckIn,
   onCheckOut,
 }) => {
@@ -150,11 +181,21 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
   const [verifyResult, setVerifyResult] = useState<VerifyResult>({ status: 'idle' });
   const [barrierState, setBarrierState] = useState<BarrierState>('CLOSED');
   const [lastAction, setLastAction] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [gateResult, setGateResult] = useState<{ kind: GateMode; plate: string; slotCode: string; fee?: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Cờ: khi quét QR tự đổi chế độ VÀO/RA → không xóa mã vừa điền
+  const skipModeResetRef = useRef(false);
+  // Cờ: khi quét QR → tự động xác nhận vào/ra & mở barrier (không cần bấm thêm)
+  const autoConfirmRef = useRef(false);
 
   // Auto-focus input on mount and mode change
   useEffect(() => {
     inputRef.current?.focus();
+    if (skipModeResetRef.current) {
+      skipModeResetRef.current = false;
+      return;
+    }
     setVerifyResult({ status: 'idle' });
     setInputCode('');
     setWalkinPlate('');
@@ -162,9 +203,12 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
   }, [gateMode]);
 
   // ── ENTRY: Lookup by RSV code or plate number ────────────────────────────
-  const handleVerifyEntry = () => {
-    const code = inputCode.trim().toUpperCase();
+  const handleVerifyEntry = (overrideCode?: string) => {
+    const code = (overrideCode ?? inputCode).trim().toUpperCase();
     if (!code) return;
+    // Đọc cờ auto-confirm ngay đầu lượt tra cứu để không lẫn với lần nhập tay sau
+    const autoConfirm = autoConfirmRef.current;
+    autoConfirmRef.current = false;
 
     setVerifyResult({ status: 'loading' });
 
@@ -206,6 +250,8 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
         }
 
         setVerifyResult({ status: 'valid_reservation', reservation, slot });
+        // Quét QR → tự xác nhận vào bãi & mở barrier
+        if (autoConfirm) handleConfirmCheckIn(reservation, slot);
         return;
       }
 
@@ -222,6 +268,7 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
           const slot = slots.find(s => s.id === activeRes.slot_id);
           if (slot) {
             setVerifyResult({ status: 'valid_reservation', reservation: activeRes, slot });
+            if (autoConfirm) handleConfirmCheckIn(activeRes, slot);
             return;
           }
         }
@@ -242,9 +289,11 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
   };
 
   // ── EXIT: Lookup active session by plate or session code ─────────────────
-  const handleVerifyExit = () => {
-    const code = inputCode.trim().toUpperCase();
+  const handleVerifyExit = (overrideCode?: string) => {
+    const code = (overrideCode ?? inputCode).trim().toUpperCase();
     if (!code) return;
+    const autoConfirm = autoConfirmRef.current;
+    autoConfirmRef.current = false;
 
     setVerifyResult({ status: 'loading' });
 
@@ -271,8 +320,27 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
         return;
       }
 
-      const fee = calcFee(session, pricingRules);
-      setVerifyResult({ status: 'valid_exit', session, fee });
+      const charge = calcSessionCharge(
+        session.entry_at,
+        session.vehicle_type,
+        pricingRules,
+        promotions
+      );
+      // Xe có vé tháng còn hiệu lực → miễn phí ra cổng (khớp với hóa đơn thực tế)
+      const monthlyPass =
+        getActiveMonthlyPass(session.vehicle_id, monthlyPasses) ||
+        getActivePassByPlate(session.plate_number, monthlyPasses);
+      const fee = monthlyPass ? 0 : charge.total;
+      setVerifyResult({
+        status: 'valid_exit',
+        session,
+        fee,
+        subtotal: charge.subtotal,
+        discount: monthlyPass ? charge.subtotal : charge.discount,
+        promotionName: monthlyPass ? `Vé tháng ${monthlyPass.pass_code}` : charge.promotion?.name,
+      });
+      // Quét QR → tự xác nhận ra bãi & mở barrier
+      if (autoConfirm) handleConfirmCheckOut(session, fee);
     }, 400);
   };
 
@@ -299,6 +367,7 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
 
     triggerBarrier();
     setLastAction(`✓ Check-in thành công — Xe ${plate} → Ô ${slot.code} | Barrier đã mở`);
+    setGateResult({ kind: 'ENTRY', plate, slotCode: slot.code });
     setVerifyResult({ status: 'idle' });
     setInputCode('');
     setWalkinPlate('');
@@ -311,6 +380,7 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
 
     triggerBarrier();
     setLastAction(`✓ Check-out — Xe ${session.plate_number} | Phí: ${formatVND(fee)} | Ô ${session.slot_code} giải phóng`);
+    setGateResult({ kind: 'EXIT', plate: session.plate_number || '', slotCode: session.slot_code || '', fee });
     setVerifyResult({ status: 'idle' });
     setInputCode('');
     inputRef.current?.focus();
@@ -328,6 +398,27 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
     }
 
     handleConfirmCheckIn(undefined, availableSlot);
+  };
+
+  // ── QR SCANNED: tự điền mã → tự tra cứu → tự mở barrier ────────────────────
+  // Mã QR vào cổng: REN-/RSV-...  |  Mã QR ra cổng: SES-...
+  const handleScannedCode = (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) return;
+
+    setScannerOpen(false);
+
+    const isExit = code.startsWith('SES-');
+    const targetMode: GateMode = isExit ? 'EXIT' : 'ENTRY';
+    // Nếu đang ở chế độ khác → giữ nguyên mã vừa điền (không bị effect xóa)
+    if (targetMode !== gateMode) skipModeResetRef.current = true;
+    setGateMode(targetMode);
+    setInputCode(code);
+
+    // Bật cờ auto-confirm để tra cứu xong tự xác nhận + mở barrier
+    autoConfirmRef.current = true;
+    if (isExit) handleVerifyExit(code);
+    else handleVerifyEntry(code);
   };
 
   // ── Active stats ──────────────────────────────────────────────────────────
@@ -445,7 +536,7 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
                   />
                 </div>
                 <button
-                  onClick={gateMode === 'ENTRY' ? handleVerifyEntry : handleVerifyExit}
+                  onClick={() => (gateMode === 'ENTRY' ? handleVerifyEntry() : handleVerifyExit())}
                   disabled={!inputCode.trim() || verifyResult.status === 'loading'}
                   className={`px-4 py-3 text-white font-bold text-sm rounded-xl shadow-sm disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer ${
                     gateMode === 'ENTRY'
@@ -464,6 +555,15 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
               <p className="text-[11px] text-slate-400">
                 Nhấn <kbd className="px-1 py-0.5 bg-slate-100 border border-slate-300 rounded text-slate-600 font-mono text-[10px]">Enter</kbd> để tra cứu nhanh
               </p>
+
+              {/* Quét QR bằng camera — tự điền mã + tự mở barrier */}
+              <button
+                onClick={() => setScannerOpen(true)}
+                className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl shadow-sm flex items-center justify-center space-x-2 transition cursor-pointer"
+              >
+                <ScanLine className="w-4 h-4" />
+                <span>Quét QR bằng camera (tự mở barrier)</span>
+              </button>
             </div>
 
             {/* ── Verify Result ────────────────────────────────────────────── */}
@@ -598,6 +698,12 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
                     <div className="font-extrabold text-emerald-700 text-base">
                       {formatVND(verifyResult.fee)}
                     </div>
+                    {verifyResult.discount > 0 && (
+                      <div className="text-[10px] text-emerald-600 font-semibold">
+                        Giá gốc {formatVND(verifyResult.subtotal)} — giảm {formatVND(verifyResult.discount)}
+                        {verifyResult.promotionName ? ` (${verifyResult.promotionName})` : ''}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -765,6 +871,26 @@ export const StaffGateConsole: React.FC<StaffGateConsoleProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Modals: quét QR + xác nhận đã vào/ra bãi */}
+      {scannerOpen && (
+        <QRScannerModal
+          title="Quét QR vào/ra cổng"
+          hint={<span>Hướng mã QR <strong>Vào cổng</strong> hoặc <strong>Ra cổng</strong> vào giữa khung. Hệ thống tự nhận diện, tự điền mã và mở barrier.</span>}
+          manualPlaceholder="Nhập mã thủ công (RSV-/REN-/SES-)"
+          onDetected={handleScannedCode}
+          onClose={() => setScannerOpen(false)}
+        />
+      )}
+      {gateResult && (
+        <GateResultModal
+          kind={gateResult.kind}
+          plate={gateResult.plate}
+          slotCode={gateResult.slotCode}
+          fee={gateResult.fee}
+          onClose={() => setGateResult(null)}
+        />
+      )}
     </div>
   );
 };

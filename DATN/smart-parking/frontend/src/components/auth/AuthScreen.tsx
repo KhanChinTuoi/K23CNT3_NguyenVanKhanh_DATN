@@ -9,6 +9,7 @@ import {
   Car,
   User as UserIcon,
   Phone,
+  ScanLine,
 } from 'lucide-react';
 import { apiClient, getEffectivePasswordForEmail } from '../../api/client';
 import { getStoredUsers, STORAGE_KEYS } from '../../mock/storage';
@@ -18,6 +19,8 @@ type AuthMode = 'LOGIN' | 'REGISTER';
 
 interface AuthScreenProps {
   onAuthenticated: (user: User) => void;
+  /** Mở kiosk khách vãng lai (gửi xe không cần tài khoản) */
+  onGuestEntry?: () => void;
 }
 
 const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -38,7 +41,7 @@ interface DemoAccount {
   password: string;
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated, onGuestEntry }) => {
   const [mode, setMode] = useState<AuthMode>('LOGIN');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -298,6 +301,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           ))}
         </div>
       </div>
+
+      {/* Khách vãng lai — gửi xe không cần tài khoản (quét QR tĩnh tại cổng vào) */}
+      {onGuestEntry && (
+        <div className="pt-4 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onGuestEntry}
+            className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer"
+          >
+            <ScanLine className="w-4 h-4 text-blue-600" />
+            Khách vãng lai — Gửi xe không cần tài khoản
+          </button>
+          <p className="text-[10px] text-slate-400 text-center mt-1.5">
+            Mô phỏng quét mã QR tĩnh dán tại cổng vào bãi
+          </p>
+        </div>
+      )}
     </form>
   );
 

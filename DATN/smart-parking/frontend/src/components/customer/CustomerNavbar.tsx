@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { 
   Car, CalendarClock, Receipt, CircleDollarSign, 
-  Bell, LogOut, Menu, X, Shield, LayoutDashboard, QrCode, CheckCheck, UserCircle
+  Bell, LogOut, Menu, X, Shield, LayoutDashboard, QrCode, CheckCheck, UserCircle, Ticket, Wallet
 } from 'lucide-react';
 import { AppNotification, User } from '../../types';
 
-export type CustomerTab = 'home' | 'booking' | 'vehicles' | 'reservations' | 'invoices' | 'pricing' | 'profile';
+export type CustomerTab = 'home' | 'booking' | 'vehicles' | 'monthly_pass' | 'wallet' | 'reservations' | 'invoices' | 'pricing' | 'profile';
 
 interface CustomerNavbarProps {
   activeTab: CustomerTab;
@@ -54,6 +54,8 @@ export const CustomerNavbar: React.FC<CustomerNavbarProps> = ({
     { id: 'home' as CustomerTab, label: 'Trang chủ', icon: LayoutDashboard },
     { id: 'booking' as CustomerTab, label: 'Sơ đồ & Đặt chỗ', icon: CalendarClock },
     { id: 'vehicles' as CustomerTab, label: 'Xe của tôi', icon: Car },
+    { id: 'monthly_pass' as CustomerTab, label: 'Vé tháng', icon: Ticket },
+    { id: 'wallet' as CustomerTab, label: 'Ví & Nạp tiền', icon: Wallet },
     { id: 'reservations' as CustomerTab, label: 'Lịch sử đặt chỗ', icon: QrCode },
     { id: 'invoices' as CustomerTab, label: 'Hóa đơn & Lịch sử', icon: Receipt },
     { id: 'pricing' as CustomerTab, label: 'Bảng giá', icon: CircleDollarSign },

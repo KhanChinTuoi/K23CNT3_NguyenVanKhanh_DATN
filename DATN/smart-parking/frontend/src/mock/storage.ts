@@ -2,14 +2,18 @@ import {
   initialAuditLogs,
   initialFloors,
   initialInvoices,
+  initialMonthlyPasses,
+  initialMonthlyPassPlans,
   initialParkingLots,
   initialPricingRules,
+  initialPromotions,
   initialReservations,
   initialSessions,
   initialSlots,
   initialSystemSettings,
   initialUsers,
   initialVehicles,
+  initialWalletTransactions,
   initialZones,
 } from './adminMockData';
 import { AuditLog, User } from '../types';
@@ -27,6 +31,10 @@ export const STORAGE_KEYS = {
   INVOICES: 'sp_admin_invoices',
   SLOTS: 'sp_admin_slots',
   PRICING: 'sp_admin_pricing',
+  PROMOTIONS: 'sp_admin_promotions',
+  MONTHLY_PASS_PLANS: 'sp_admin_monthly_pass_plans',
+  MONTHLY_PASSES: 'sp_admin_monthly_passes',
+  WALLET_TRANSACTIONS: 'sp_admin_wallet_transactions',
   LOTS: 'sp_admin_lots',
   FLOORS: 'sp_admin_floors',
   ZONES: 'sp_admin_zones',
@@ -109,6 +117,10 @@ export function ensureAllStoresSeeded(): void {
   readOrSeed(STORAGE_KEYS.INVOICES, initialInvoices);
   readOrSeed(STORAGE_KEYS.SLOTS, initialSlots);
   readOrSeed(STORAGE_KEYS.PRICING, initialPricingRules);
+  readOrSeed(STORAGE_KEYS.PROMOTIONS, initialPromotions);
+  readOrSeed(STORAGE_KEYS.MONTHLY_PASS_PLANS, initialMonthlyPassPlans);
+  readOrSeed(STORAGE_KEYS.MONTHLY_PASSES, initialMonthlyPasses);
+  readOrSeed(STORAGE_KEYS.WALLET_TRANSACTIONS, initialWalletTransactions);
   readOrSeed(STORAGE_KEYS.LOTS, initialParkingLots);
   readOrSeed(STORAGE_KEYS.FLOORS, initialFloors);
   readOrSeed(STORAGE_KEYS.ZONES, initialZones);

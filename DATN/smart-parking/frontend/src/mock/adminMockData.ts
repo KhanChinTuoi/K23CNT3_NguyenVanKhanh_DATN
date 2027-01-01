@@ -1,7 +1,8 @@
 import { 
   ParkingLot, ParkingFloor, ParkingZone, ParkingSlot, 
   Vehicle, User, Reservation, ParkingSession, Invoice, 
-  PricingRule, AuditLog, SystemSettings 
+  PricingRule, Promotion, MonthlyPass, MonthlyPassPlan, AuditLog, SystemSettings,
+  WalletTransaction
 } from '../types';
 
 export const initialParkingLots: ParkingLot[] = [
@@ -278,6 +279,7 @@ export const initialUsers: User[] = [
     status: 'ACTIVE',
     roles: [{ id: 3, code: 'CUSTOMER', name: 'Khách hàng', description: 'Đặt chỗ & thanh toán' }],
     created_at: '2026-01-10T11:20:00Z',
+    balance: 250000,
   },
   {
     id: '44444444-4444-4444-4444-444444444444',
@@ -287,6 +289,7 @@ export const initialUsers: User[] = [
     status: 'ACTIVE',
     roles: [{ id: 3, code: 'CUSTOMER', name: 'Khách hàng', description: 'Đặt chỗ & thanh toán' }],
     created_at: '2026-01-15T14:30:00Z',
+    balance: 80000,
   },
   {
     id: '55555555-5555-5555-5555-555555555555',
@@ -342,6 +345,94 @@ export const initialPricingRules: PricingRule[] = [
     effective_from: '2026-01-01T00:00:00Z',
     is_active: true,
   }
+];
+
+export const initialPromotions: Promotion[] = [
+  {
+    id: 'ppppppp1-pppp-pppp-pppp-pppppppppppp',
+    name: 'Giảm giá giờ thấp điểm trưa',
+    vehicle_type: 'CAR_4_SEAT',
+    start_hour: 11,
+    end_hour: 14,
+    discount_percent: 20,
+    is_active: true,
+  },
+  {
+    id: 'ppppppp2-pppp-pppp-pppp-pppppppppppp',
+    name: 'Ưu đãi giờ hành chính cho xe máy',
+    vehicle_type: 'MOTORBIKE',
+    start_hour: 8,
+    end_hour: 17,
+    discount_percent: 10,
+    is_active: true,
+  },
+  {
+    id: 'ppppppp3-pppp-pppp-pppp-pppppppppppp',
+    name: 'Giảm giá gửi xe ban đêm',
+    vehicle_type: 'CAR_7_SEAT',
+    start_hour: 22,
+    end_hour: 6,
+    discount_percent: 30,
+    is_active: true,
+  },
+];
+
+// Bảng giá vé tháng mặc định (Admin chỉnh sửa được)
+export const initialMonthlyPassPlans: MonthlyPassPlan[] = [
+  {
+    id: 'mpp-1',
+    vehicle_type: 'MOTORBIKE',
+    price_per_month: 120000,
+    is_active: true,
+  },
+  {
+    id: 'mpp-2',
+    vehicle_type: 'CAR_4_SEAT',
+    price_per_month: 800000,
+    is_active: true,
+  },
+  {
+    id: 'mpp-3',
+    vehicle_type: 'CAR_7_SEAT',
+    price_per_month: 1000000,
+    is_active: true,
+  },
+];
+
+// Vé tháng đã bán (mẫu) — gắn đúng xe & chủ xe có sẵn
+export const initialMonthlyPasses: MonthlyPass[] = [
+  {
+    id: 'mp-1',
+    pass_code: 'MP-20261201-0001',
+    user_id: '33333333-3333-3333-3333-333333333333',
+    vehicle_id: 'fffffff2-ffff-ffff-ffff-ffffffffffff',
+    vehicle_type: 'MOTORBIKE',
+    plate_number: '29V1-678.90',
+    start_date: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
+    end_date: new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString(),
+    price: 120000,
+    status: 'ACTIVE',
+    created_at: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
+    payment_method: 'MOCK_QR',
+    user_name: 'Lê Khách Hàng',
+    sold_by: 'CUSTOMER',
+  },
+  {
+    id: 'mp-2',
+    pass_code: 'MP-20261201-0002',
+    user_id: '55555555-5555-5555-5555-555555555555',
+    vehicle_id: 'fffffff4-ffff-ffff-ffff-ffffffffffff',
+    vehicle_type: 'CAR_4_SEAT',
+    plate_number: '51K-999.88',
+    start_date: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+    end_date: new Date(Date.now() + 25 * 24 * 60 * 60 * 1000).toISOString(),
+    price: 800000,
+    status: 'ACTIVE',
+    created_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+    payment_method: 'CASH',
+    user_name: 'Trần Minh Đức',
+    sold_by: 'ADMIN',
+  },
 ];
 
 export const initialReservations: Reservation[] = [
@@ -540,4 +631,44 @@ export const initialSystemSettings: SystemSettings = {
   hotline: '1900 6868',
   address: 'Tòa nhà Innovation Hub, Số 1 Đại Cồ Việt, Hai Bà Trưng, Hà Nội',
   tax_code: '0109988776',
+  // Để trống → cổng PayPal tự báo cần cấu hình Client ID tại tab Cài đặt
+  paypal_client_id: '',
+  usd_exchange_rate: 25000,
 };
+
+// Lịch sử giao dịch ví Smart Parking (mẫu) — khớp với số dư balance của từng khách
+export const initialWalletTransactions: WalletTransaction[] = [
+  {
+    id: 'wt-1',
+    user_id: '33333333-3333-3333-3333-333333333333',
+    type: 'TOPUP',
+    amount: 500000,
+    method: 'MOCK_BANK',
+    ref: 'TOPUP-BANK-250000',
+    balance_after: 500000,
+    description: 'Nạp tiền qua chuyển khoản ngân hàng (mô phỏng)',
+    created_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'wt-2',
+    user_id: '33333333-3333-3333-3333-333333333333',
+    type: 'PAYMENT',
+    amount: -250000,
+    method: 'WALLET',
+    ref: 'TXN-WALLET-250000',
+    balance_after: 250000,
+    description: 'Thanh toán hóa đơn gửi xe bằng ví',
+    created_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'wt-3',
+    user_id: '44444444-4444-4444-4444-444444444444',
+    type: 'TOPUP',
+    amount: 80000,
+    method: 'PAYPAL',
+    ref: 'PAYPAL-3.20USD',
+    balance_after: 80000,
+    description: 'Nạp tiền qua PayPal (3.20 USD)',
+    created_at: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+];

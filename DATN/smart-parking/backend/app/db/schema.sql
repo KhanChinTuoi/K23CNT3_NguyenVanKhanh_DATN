@@ -1,16 +1,13 @@
--- ==============================================================================
--- ĐỒ ÁN TỐT NGHIỆP: HỆ THỐNG QUẢN LÝ BÃI ĐỖ XE THÔNG MINH (SMART PARKING)
+
+-- ĐỒ ÁN TỐT NGHIỆP: PHÂN TÍCH, THIẾT KẾ VÀ PHÁT TRIỂN HỆ THỐNG QUẢN LÝ BÃI ĐỖ XE THÔNG MINH EPARKINGGO
 -- HỆ QUẢN TRỊ CƠ SỞ DỮ LIỆU: PostgreSQL 14+
 -- TẬP TIN: schema.sql (Tạo cấu trúc bảng, ràng buộc & chỉ mục)
--- ==============================================================================
 
 -- 1. KÍCH HOẠT EXTENSIONS CẦN THIẾT
 CREATE EXTENSION IF NOT EXISTS "btree_gist";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- ==============================================================================
 -- 2. PHÂN HỆ TÀI KHOẢN & PHÂN QUYỀN (A01 - A10)
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS roles (
     id SERIAL PRIMARY KEY,
@@ -38,9 +35,7 @@ CREATE TABLE IF NOT EXISTS user_roles (
     PRIMARY KEY (user_id, role_id)
 );
 
--- ==============================================================================
 -- 3. PHÂN HỆ HẠ TẦNG BÃI XE, TẦNG, KHU VỰC & Ô ĐỖ (B01 - B10, C01 - C10)
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS parking_lots (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -83,9 +78,7 @@ CREATE TABLE IF NOT EXISTS parking_slots (
     CONSTRAINT uq_slot_zone_code UNIQUE (zone_id, code)
 );
 
--- ==============================================================================
 -- 4. PHÂN HỆ QUẢN LÝ PHƯƠNG TIỆN (D01 - D10)
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS vehicles (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -99,9 +92,7 @@ CREATE TABLE IF NOT EXISTS vehicles (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- ==============================================================================
 -- 5. PHÂN HỆ TÍNH PHÍ VÀ BIỂU GIÁ (H01 - H10)
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS pricing_rules (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -120,9 +111,7 @@ CREATE TABLE IF NOT EXISTS pricing_rules (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- ==============================================================================
 -- 6. PHÂN HỆ ĐẶT CHỖ TRƯỚC (E01 - E10)
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS reservations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -146,9 +135,7 @@ CREATE TABLE IF NOT EXISTS reservations (
     ) WHERE (status = 'CONFIRMED')
 );
 
--- ==============================================================================
 -- 7. PHÂN HỆ XE VÀO/RA VÀ PHIÊN GỬI XE (F01 - F10)
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS parking_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -172,9 +159,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_open_session_slot
 ON parking_sessions (slot_id) 
 WHERE status = 'OPEN';
 
--- ==============================================================================
 -- 8. PHÂN HỆ HÓA ĐƠN & THANH TOÁN (I01 - I10)
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS invoices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -202,9 +187,7 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- ==============================================================================
 -- 9. PHÂN HỆ THIẾT BỊ IOT MÔ PHỎNG & SỰ KIỆN (G01 - G06)
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS devices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -227,9 +210,7 @@ CREATE TABLE IF NOT EXISTS sensor_events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- ==============================================================================
 -- 10. PHÂN HỆ AUDIT LOG, THÔNG BÁO & HỖ TRỢ (K01 - K10, L04 - L05)
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS audit_logs (
     id BIGSERIAL PRIMARY KEY,
@@ -254,10 +235,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- ==============================================================================
 -- 11. PHÂN HỆ CẤU HÌNH HỆ THỐNG (tham số nghiệp vụ dùng chung)
 -- Quy ước: chỉ tồn tại duy nhất một bản ghi (id = 1).
--- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS system_settings (
     id INT PRIMARY KEY DEFAULT 1,
@@ -272,9 +251,7 @@ CREATE TABLE IF NOT EXISTS system_settings (
     CONSTRAINT chk_system_settings_singleton CHECK (id = 1)
 );
 
--- ==============================================================================
 -- 12. CÁC CHỈ MỤC TỐI ƯU HIỆU NĂNG TRUY VẤN (INDEXES)
--- ==============================================================================
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
 CREATE INDEX IF NOT EXISTS idx_users_status ON users (status);

@@ -2,7 +2,7 @@ import React from 'react';
 import { 
   LayoutDashboard, Building2, Layers, Grid3X3, Car, Users, 
   Ticket, CalendarClock, Receipt, CircleDollarSign, BarChart3, 
-  FileClock, Sliders, LogOut, ShieldCheck, DoorOpen
+  FileClock, Sliders, LogOut, ShieldCheck, DoorOpen, CreditCard
 } from 'lucide-react';
 import { User } from '../../types';
 
@@ -16,6 +16,7 @@ export type AdminTab =
   | 'users'
   | 'sessions'
   | 'reservations'
+  | 'monthly_passes'
   | 'payments'
   | 'pricing'
   | 'reports'
@@ -32,6 +33,7 @@ export const TAB_ROLES: Record<AdminTab, string[]> = {
   gate: ['STAFF', 'ADMIN'],
   sessions: ['STAFF', 'ADMIN'],
   reservations: ['STAFF', 'ADMIN'],
+  monthly_passes: ['STAFF', 'ADMIN'],
   payments: ['STAFF', 'ADMIN'],
   lots: ['ADMIN'],
   floors_zones: ['ADMIN'],
@@ -87,6 +89,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         { id: 'gate' as AdminTab, label: 'Staff Gate Console', icon: DoorOpen, highlight: true },
         { id: 'sessions' as AdminTab, label: 'Vé xe & Phiên gửi', icon: Ticket },
         { id: 'reservations' as AdminTab, label: 'Quản lý Đặt chỗ', icon: CalendarClock },
+        { id: 'monthly_passes' as AdminTab, label: 'Vé tháng & Bảng giá', icon: CreditCard },
         { id: 'payments' as AdminTab, label: 'Hóa đơn & Thu phí', icon: Receipt },
       ],
     },

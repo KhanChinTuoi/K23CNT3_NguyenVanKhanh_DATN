@@ -11,11 +11,20 @@ import { SessionsView } from './SessionsView';
 import { ReservationsView } from './ReservationsView';
 import { PaymentsView } from './PaymentsView';
 import { PricingRulesView } from './PricingRulesView';
+import { MonthlyPassesView } from './MonthlyPassesView';
 import { ReportsView } from './ReportsView';
 import { AuditLogsView } from './AuditLogsView';
 import { SettingsView } from './SettingsView';
 import { StaffGateConsole } from './StaffGateConsole';
 import { apiClient } from '../../api/client';
+import { calcSessionCharge } from '../../utils/pricing';
+import {
+  computePassEndDate,
+  genMonthlyPassCode,
+  getActiveMonthlyPass,
+  getActivePassByPlate,
+  getMonthlyPassPrice,
+} from '../../utils/monthlyPass';
 import {
   enrichInvoices,
   enrichSessions,
@@ -31,6 +40,9 @@ import {
   initialVehicles,
   initialUsers,
   initialPricingRules,
+  initialPromotions,
+  initialMonthlyPasses,
+  initialMonthlyPassPlans,
   initialReservations,
   initialSessions,
   initialInvoices,
@@ -46,6 +58,9 @@ import {
   Vehicle,
   User,
   PricingRule,
+  Promotion,
+  MonthlyPass,
+  MonthlyPassPlan,
   Reservation,
   ParkingSession,
   Invoice,
@@ -122,6 +137,21 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     return saved ? JSON.parse(saved) : initialPricingRules;
   });
 
+  const [promotions, setPromotions] = useState<Promotion[]>(() => {
+    const saved = localStorage.getItem('sp_admin_promotions');
+    return saved ? JSON.parse(saved) : initialPromotions;
+  });
+
+  const [monthlyPassPlans, setMonthlyPassPlans] = useState<MonthlyPassPlan[]>(() => {
+    const saved = localStorage.getItem('sp_admin_monthly_pass_plans');
+    return saved ? JSON.parse(saved) : initialMonthlyPassPlans;
+  });
+
+  const [monthlyPasses, setMonthlyPasses] = useState<MonthlyPass[]>(() => {
+    const saved = localStorage.getItem('sp_admin_monthly_passes');
+    return saved ? JSON.parse(saved) : initialMonthlyPasses;
+  });
+
   const [reservations, setReservations] = useState<Reservation[]>(() => {
     const saved = localStorage.getItem('sp_admin_reservations');
     return saved ? JSON.parse(saved) : initialReservations;
@@ -159,9 +189,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     localStorage.setItem('sp_admin_vehicles', JSON.stringify(vehicles));
     localStorage.setItem('sp_admin_users', JSON.stringify(users));
     localStorage.setItem('sp_admin_pricing', JSON.stringify(pricingRules));
+    localStorage.setItem('sp_admin_promotions', JSON.stringify(promotions));
+    localStorage.setItem('sp_admin_monthly_pass_plans', JSON.stringify(monthlyPassPlans));
+    localStorage.setItem('sp_admin_monthly_passes', JSON.stringify(monthlyPasses));
     localStorage.setItem('sp_admin_reservations', JSON.stringify(reservations));
     localStorage.setItem('sp_admin_settings', JSON.stringify(settings));
-  }, [slots, sessions, invoices, auditLogs, lots, floors, zones, vehicles, users, pricingRules, reservations, settings]);
+  }, [slots, sessions, invoices, auditLogs, lots, floors, zones, vehicles, users, pricingRules, promotions, monthlyPassPlans, monthlyPasses, reservations, settings]);
 
   // Đồng bộ dữ liệu thật từ Backend API khi đăng nhập bằng JWT hợp lệ
   useEffect(() => {
@@ -587,6 +620,26 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     addAuditLog('TẠO_QUY_TẮC_GIÁ', 'PricingRule', id, `Tạo biểu giá mới: ${ruleData.name}`);
   };
 
+  const handleUpdatePricingRule = async (ruleId: string, ruleData: Omit<PricingRule, 'id'>) => {
+    if (apiClient.hasRealToken()) {
+      try {
+        const updated = await apiClient.updatePricingRule(ruleId, {
+          ...ruleData,
+          parking_lot_id: lots[0]?.id || ruleData.parking_lot_id,
+        });
+        setPricingRules((prev) => prev.map((r) => (r.id === ruleId ? { ...r, ...updated, id: ruleId } : r)));
+        addAuditLog('CẬP_NHẬT_QUY_TẮC_GIÁ', 'PricingRule', ruleId, `Cập nhật biểu giá: ${ruleData.name}`);
+        return;
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Không thể cập nhật biểu giá.');
+        return;
+      }
+    }
+
+    setPricingRules((prev) => prev.map((r) => (r.id === ruleId ? { ...ruleData, id: ruleId } : r)));
+    addAuditLog('CẬP_NHẬT_QUY_TẮC_GIÁ', 'PricingRule', ruleId, `Cập nhật biểu giá: ${ruleData.name}`);
+  };
+
   const handleToggleRuleStatus = async (ruleId: string) => {
     const target = pricingRules.find((r) => r.id === ruleId);
     if (!target) return;
@@ -606,6 +659,123 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
     setPricingRules((prev) => prev.map((r) => (r.id === ruleId ? { ...r, is_active: nextActive } : r)));
     addAuditLog('BẬT_TẮT_QUY_TẮC_GIÁ', 'PricingRule', ruleId, `Đổi trạng thái ${target.name} sang ${nextActive}`);
+  };
+
+  // Handlers for Hourly Promotions
+  const handleAddPromotion = (promoData: Omit<Promotion, 'id'>) => {
+    const id = 'promo-' + Date.now();
+    setPromotions((prev) => [...prev, { ...promoData, id }]);
+    addAuditLog(
+      'TẠO_KHUYẾN_MÃI',
+      'Promotion',
+      id,
+      `Tạo khuyến mãi "${promoData.name}": ${promoData.start_hour}h–${promoData.end_hour}h giảm ${promoData.discount_percent}% cho ${promoData.vehicle_type}`
+    );
+  };
+
+  const handleUpdatePromotion = (promotionId: string, promoData: Omit<Promotion, 'id'>) => {
+    setPromotions((prev) => prev.map((p) => (p.id === promotionId ? { ...promoData, id: promotionId } : p)));
+    addAuditLog(
+      'CẬP_NHẬT_KHUYẾN_MÃI',
+      'Promotion',
+      promotionId,
+      `Cập nhật khuyến mãi "${promoData.name}": ${promoData.start_hour}h–${promoData.end_hour}h giảm ${promoData.discount_percent}% cho ${promoData.vehicle_type}`
+    );
+  };
+
+  const handleTogglePromotionStatus = (promotionId: string) => {
+    const target = promotions.find((p) => p.id === promotionId);
+    if (!target) return;
+    const nextActive = !target.is_active;
+    setPromotions((prev) => prev.map((p) => (p.id === promotionId ? { ...p, is_active: nextActive } : p)));
+    addAuditLog('BẬT_TẮT_KHUYẾN_MÃI', 'Promotion', promotionId, `Đổi trạng thái khuyến mãi ${target.name} sang ${nextActive}`);
+  };
+
+  const handleDeletePromotion = (promotionId: string) => {
+    const target = promotions.find((p) => p.id === promotionId);
+    if (!target) return;
+    setPromotions((prev) => prev.filter((p) => p.id !== promotionId));
+    addAuditLog('XÓA_KHUYẾN_MÃI', 'Promotion', promotionId, `Xóa khuyến mãi ${target.name}`);
+  };
+
+  // ── Vé tháng: bán tại quầy, hủy vé & cấu hình bảng giá ──────────────────────
+  const handleSellMonthlyPass = ({
+    userId,
+    vehicleId,
+    months,
+    paymentMethod,
+  }: {
+    userId: string;
+    vehicleId: string;
+    months: number;
+    paymentMethod: MonthlyPass['payment_method'];
+  }) => {
+    const vehicle = vehicles.find((v) => v.id === vehicleId);
+    if (!vehicle) {
+      alert('Không tìm thấy xe cần bán vé tháng.');
+      return;
+    }
+    const pricePerMonth = getMonthlyPassPrice(vehicle.type, monthlyPassPlans);
+    if (pricePerMonth <= 0) {
+      alert('Loại xe này chưa được cấu hình giá vé tháng.');
+      return;
+    }
+    const buyer = users.find((u) => u.id === userId);
+    // Còn vé hiệu lực → cộng dồn tiếp từ ngày hết hạn cũ
+    const existing = getActiveMonthlyPass(vehicleId, monthlyPasses);
+    const startAt = existing ? new Date(existing.end_date) : new Date();
+    const newPass: MonthlyPass = {
+      id: `mp-${Date.now()}`,
+      pass_code: genMonthlyPassCode(),
+      user_id: userId,
+      vehicle_id: vehicleId,
+      vehicle_type: vehicle.type,
+      plate_number: vehicle.plate_number,
+      start_date: startAt.toISOString(),
+      end_date: computePassEndDate(startAt, months),
+      price: pricePerMonth * months,
+      status: 'ACTIVE',
+      created_at: new Date().toISOString(),
+      payment_method: paymentMethod,
+      user_name: buyer?.full_name || vehicle.owner_name,
+      sold_by: isAdmin ? 'ADMIN' : 'STAFF',
+    };
+    setMonthlyPasses((prev) => [newPass, ...prev]);
+    addAuditLog(
+      'BÁN_VÉ_THÁNG',
+      'MonthlyPass',
+      newPass.id,
+      `Bán vé tháng ${newPass.pass_code} cho xe ${newPass.plate_number} (${months} tháng, ${newPass.price.toLocaleString('vi-VN')}đ)`
+    );
+  };
+
+  const handleCancelMonthlyPass = (passId: string) => {
+    const target = monthlyPasses.find((p) => p.id === passId);
+    if (!target) return;
+    setMonthlyPasses((prev) =>
+      prev.map((p) => (p.id === passId ? { ...p, status: 'CANCELLED' as const } : p))
+    );
+    addAuditLog(
+      'HỦY_VÉ_THÁNG',
+      'MonthlyPass',
+      passId,
+      `Hủy vé tháng ${target.pass_code} của xe ${target.plate_number}`
+    );
+  };
+
+  const handleUpdateMonthlyPassPlan = (planId: string, pricePerMonth: number, isActive: boolean) => {
+    const target = monthlyPassPlans.find((p) => p.id === planId);
+    setMonthlyPassPlans((prev) =>
+      prev.map((p) =>
+        p.id === planId ? { ...p, price_per_month: pricePerMonth, is_active: isActive } : p
+      )
+    );
+    addAuditLog(
+      'CẬP_NHẬT_GIÁ_VÉ_THÁNG',
+      'MonthlyPassPlan',
+      planId,
+      `Cập nhật giá vé tháng ${target?.vehicle_type || ''}: ${pricePerMonth.toLocaleString('vi-VN')}đ/tháng (${isActive ? 'đang áp dụng' : 'tạm ngừng'})`
+    );
   };
 
   // Handlers for Sessions & Invoices
@@ -853,7 +1023,6 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   // ── QR Gate Check-Out (Staff Console) ──────────────────────────────────────
   const handleQRCheckOut = async ({
     session,
-    fee,
   }: {
     session: ParkingSession;
     fee: number;
@@ -870,14 +1039,26 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       }
     }
 
-    const entryMs = new Date(session.entry_at).getTime();
-    const durationMin = apiInvoice?.duration_minutes ?? Math.max(1, Math.floor((now.getTime() - entryMs) / 60000));
+    // Tính phí: biểu giá đúng loại xe + khuyến mãi theo khung giờ tại thời điểm xe ra
+    const charge = calcSessionCharge(
+      session.entry_at,
+      session.vehicle_type,
+      pricingRules,
+      promotions,
+      now
+    );
+    const matchingRule = charge.rule;
+    // Xe có vé tháng còn hiệu lực → miễn phí ra cổng (thu 0đ)
+    const monthlyPass =
+      getActiveMonthlyPass(session.vehicle_id, monthlyPasses) ||
+      getActivePassByPlate(session.plate_number, monthlyPasses);
+    const finalTotal = monthlyPass ? 0 : charge.total;
+    const finalDiscount = monthlyPass ? charge.subtotal : charge.discount;
+    const durationMin = apiInvoice?.duration_minutes ?? charge.durationMin;
     const invCode =
       apiInvoice?.invoice_code ||
       'INV-' + now.toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
     const invoiceId = apiInvoice?.id || 'inv-gate-' + Date.now();
-
-    const matchingRule = pricingRules.find((r) => r.vehicle_type === session.vehicle_type);
 
     // 1. Create invoice
     const newInvoice: Invoice = apiInvoice
@@ -895,15 +1076,20 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           session_id: session.id,
           pricing_rule_id: matchingRule?.id,
           pricing_snapshot: {
-            rule: matchingRule?.name || 'Biểu giá mặc định',
-            rate: matchingRule?.rate || 20000,
-            grace_period_minutes: matchingRule?.grace_period_minutes || 15,
+            rule: monthlyPass
+              ? `Miễn phí — Vé tháng ${monthlyPass.pass_code}`
+              : matchingRule?.name || 'Không tìm thấy bảng giá — miễn phí',
+            rate: matchingRule?.rate ?? 0,
+            grace_period_minutes: matchingRule?.grace_period_minutes ?? 0,
             duration_minutes: durationMin,
+            promotion: charge.promotion
+              ? { name: charge.promotion.name, discount_percent: charge.promotion.discount_percent }
+              : null,
           },
           duration_minutes: durationMin,
-          subtotal: fee,
-          discount: 0,
-          total_amount: fee,
+          subtotal: charge.subtotal,
+          discount: finalDiscount,
+          total_amount: finalTotal,
           status: 'PAID',
           issued_at: now.toISOString(),
           paid_at: now.toISOString(),
@@ -937,7 +1123,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       'GATE_CHECKOUT',
       'Invoice',
       invoiceId,
-      `Xe ${session.plate_number} ra bãi → Thu ${fee.toLocaleString('vi-VN')}đ | Giải phóng ô ${session.slot_code} | Hóa đơn: ${invCode}`
+      `Xe ${session.plate_number} ra bãi → Thu ${finalTotal.toLocaleString('vi-VN')}đ${
+        monthlyPass ? ` (miễn phí — vé tháng ${monthlyPass.pass_code})` : ''
+      } | Giải phóng ô ${session.slot_code} | Hóa đơn: ${invCode}`
     );
   };
 
@@ -988,8 +1176,23 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     }
 
     const now = new Date();
-    const duration = 120; // 2 hours
-    const fee = 40000;
+
+    // Tính phí (biểu giá đúng loại xe + khuyến mãi theo khung giờ tại thời điểm xe ra)
+    const { durationMin: duration, rule, promotion, subtotal, discount, total } = calcSessionCharge(
+      openSession.entry_at,
+      openSession.vehicle_type,
+      pricingRules,
+      promotions,
+      now
+    );
+    // Xe có vé tháng còn hiệu lực → miễn phí ra cổng
+    const monthlyPass =
+      getActiveMonthlyPass(openSession.vehicle_id, monthlyPasses) ||
+      getActivePassByPlate(openSession.plate_number, monthlyPasses);
+    const finalDiscount = monthlyPass ? subtotal : discount;
+    const finalTotal = monthlyPass ? 0 : total;
+    const fee = finalTotal;
+
     const invCode = 'INV-' + now.toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
     const invoiceId = 'inv-' + Date.now();
 
@@ -997,10 +1200,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       id: invoiceId,
       invoice_code: invCode,
       session_id: openSession.id,
+      pricing_rule_id: rule?.id,
       duration_minutes: duration,
-      subtotal: fee,
-      discount: 0,
-      total_amount: fee,
+      subtotal,
+      discount: finalDiscount,
+      total_amount: finalTotal,
       status: 'PAID',
       issued_at: now.toISOString(),
       paid_at: now.toISOString(),
@@ -1008,7 +1212,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       session_code: openSession.session_code,
       payment_method: 'MOCK_QR',
       transaction_ref: 'TXN-QR-' + Date.now().toString().slice(-8),
-      pricing_snapshot: { rule: 'Biểu giá mô phỏng', rate: 20000, duration },
+      pricing_snapshot: {
+        rule: monthlyPass
+          ? `Miễn phí — Vé tháng ${monthlyPass.pass_code}`
+          : rule?.name || 'Không tìm thấy bảng giá — miễn phí',
+        rate: rule?.rate ?? 0,
+        grace_period_minutes: rule?.grace_period_minutes ?? 0,
+        duration_minutes: duration,
+        promotion: promotion ? { name: promotion.name, discount_percent: promotion.discount_percent } : null,
+      },
     };
 
     setInvoices((prev) => [newInvoice, ...prev]);
@@ -1040,6 +1252,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     setVehicles(initialVehicles);
     setUsers(initialUsers);
     setPricingRules(initialPricingRules);
+    setPromotions(initialPromotions);
     setReservations(initialReservations);
     setSessions(initialSessions);
     setInvoices(initialInvoices);
@@ -1059,6 +1272,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       case 'users': return 'Quản Lý Người Dùng & Phân Quyền';
       case 'sessions': return 'Quản Lý Vé Xe & Phiên Gửi';
       case 'reservations': return 'Quản Lý Đặt Chỗ Trước';
+      case 'monthly_passes': return 'Quản Lý Vé Tháng & Bảng Giá';
       case 'payments': return 'Quản Lý Hóa Đơn & Thu Phí';
       case 'pricing': return 'Quản Lý Cấu Hình Biểu Giá';
       case 'reports': return 'Báo Cáo Thống Kê & Doanh Thu';
@@ -1112,6 +1326,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               sessions={sessions}
               vehicles={vehicles}
               pricingRules={pricingRules}
+              promotions={promotions}
+              monthlyPasses={monthlyPasses}
               onCheckIn={handleQRCheckIn}
               onCheckOut={handleQRCheckOut}
             />
@@ -1177,6 +1393,19 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             />
           )}
 
+          {allowedTab === 'monthly_passes' && (
+            <MonthlyPassesView
+              passes={monthlyPasses}
+              plans={monthlyPassPlans}
+              users={users}
+              vehicles={vehicles}
+              isAdmin={isAdmin}
+              onSellPass={handleSellMonthlyPass}
+              onCancelPass={handleCancelMonthlyPass}
+              onUpdatePlan={handleUpdateMonthlyPassPlan}
+            />
+          )}
+
           {allowedTab === 'payments' && (
             <PaymentsView
               invoices={invoices}
@@ -1189,7 +1418,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <PricingRulesView
               rules={pricingRules}
               onAddRule={handleAddPricingRule}
+              onUpdateRule={handleUpdatePricingRule}
               onToggleRuleStatus={handleToggleRuleStatus}
+              promotions={promotions}
+              onAddPromotion={handleAddPromotion}
+              onUpdatePromotion={handleUpdatePromotion}
+              onTogglePromotionStatus={handleTogglePromotionStatus}
+              onDeletePromotion={handleDeletePromotion}
             />
           )}
 
@@ -1197,6 +1432,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <ReportsView
               invoices={invoices}
               sessions={sessions}
+              users={users}
+              vehicles={vehicles}
+              monthlyPasses={monthlyPasses}
             />
           )}
 

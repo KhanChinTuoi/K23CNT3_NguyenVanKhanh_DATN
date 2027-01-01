@@ -6,8 +6,9 @@ import {
 } from 'lucide-react';
 import { 
   ParkingSession, Reservation, Vehicle, ParkingSlot, 
-  PricingRule, Invoice, User, QRKind 
+  PricingRule, Promotion, Invoice, User, QRKind 
 } from '../../types';
+import { calcSessionCharge } from '../../utils/pricing';
 
 interface CustomerHomeViewProps {
   currentUser: User | null;
@@ -16,6 +17,7 @@ interface CustomerHomeViewProps {
   myVehicles: Vehicle[];
   slots: ParkingSlot[];
   pricingRules: PricingRule[];
+  promotions: Promotion[];
   recentInvoice: Invoice | null;
   onNavigateToBooking: () => void;
   onNavigateToVehicles: () => void;
@@ -31,6 +33,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
   myVehicles,
   slots,
   pricingRules,
+  promotions,
   recentInvoice,
   onNavigateToBooking,
   onNavigateToVehicles,
@@ -63,14 +66,24 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
     return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Estimate fee based on duration
+  // Biểu giá áp dụng cho xe đang gửi (đúng loại xe của phiên, không dùng giá ô tô mặc định)
+  const activeRule = pricingRules.find(
+    (r) => r.vehicle_type === activeSession?.vehicle_type && r.is_active !== false
+  );
+
+  // Phí tạm tính: dùng CHUNG công thức với hóa đơn (calcSessionCharge) để trang chủ
+  // và số tiền phải trả luôn khớp — đã áp dụng trần theo ngày (max_fee_per_day) và khuyến mãi.
+  // Mốc thời gian lấy theo đồng hồ đếm giây để nhất quán với thời gian đang hiển thị.
   const estimateFee = (totalSec: number) => {
-    const totalMinutes = Math.ceil(totalSec / 60);
-    if (totalMinutes <= 15) return 0; // 15 mins grace period
-    const hours = Math.ceil(totalMinutes / 60);
-    const carRule = pricingRules.find(r => r.vehicle_type === 'CAR_4_SEAT') || pricingRules[0];
-    const rate = carRule ? carRule.rate : 20000;
-    return hours * rate;
+    if (!activeSession) return 0;
+    const at = new Date(new Date(activeSession.entry_at).getTime() + totalSec * 1000);
+    return calcSessionCharge(
+      activeSession.entry_at,
+      activeSession.vehicle_type,
+      pricingRules,
+      promotions,
+      at
+    ).total;
   };
 
   const formatVND = (amount: number) => {
@@ -230,7 +243,11 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                   <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-emerald-800 tracking-tight mt-1">
                     {formatVND(estimateFee(elapsedSeconds))}
                   </div>
-                  <span className="text-[10px] text-emerald-600">Áp dụng: 20,000đ/giờ (Miễn phí 15 phút đầu)</span>
+                  <span className="text-[10px] text-emerald-600">
+                    {activeRule
+                      ? `Áp dụng: ${formatVND(activeRule.rate)}/giờ (Miễn phí ${activeRule.grace_period_minutes} phút đầu)`
+                      : 'Chưa có biểu giá cho loại xe này'}
+                  </span>
                 </div>
               </div>
 

@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import {
   CircleDollarSign, Car, Bike, Clock, Calculator,
-  Info, CheckCircle2, AlertCircle, ChevronDown, ChevronUp, Zap
+  Info, CheckCircle2, AlertCircle, ChevronDown, ChevronUp, Zap,
+  Ticket, Percent
 } from 'lucide-react';
-import { PricingRule, VehicleType } from '../../types';
+import { PricingRule, Promotion, VehicleType } from '../../types';
 
 interface CustomerPricingViewProps {
   pricingRules: PricingRule[];
+  promotions: Promotion[];
 }
 
 const VEHICLE_TYPE_LABELS: Record<VehicleType, string> = {
@@ -53,11 +55,15 @@ function formatVND(amount: number): string {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
 }
 
-export const CustomerPricingView: React.FC<CustomerPricingViewProps> = ({ pricingRules }) => {
+export const CustomerPricingView: React.FC<CustomerPricingViewProps> = ({ pricingRules, promotions }) => {
   const [calcType, setCalcType] = useState<VehicleType>('CAR_4_SEAT');
   const [calcHours, setCalcHours] = useState<number>(2);
   const [calcMinutes, setCalcMinutes] = useState<number>(0);
   const [showFAQ, setShowFAQ] = useState<number | null>(null);
+
+  const activePromotions = promotions.filter((p) => p.is_active !== false);
+
+  const fmtHour = (h: number): string => `${String(h).padStart(2, '0')}:00`;
 
   // Build effective rate table from rules or defaults
   const effectiveRates = DEFAULT_RULES.map((def) => {
@@ -133,6 +139,44 @@ export const CustomerPricingView: React.FC<CustomerPricingViewProps> = ({ pricin
           </p>
         </div>
       </div>
+
+      {/* Hourly Promotions */}
+      {activePromotions.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex items-center space-x-2">
+            <Ticket className="w-5 h-5 text-emerald-600" />
+            <h2 className="font-bold text-slate-900 text-sm">Ưu đãi theo khung giờ</h2>
+            <span className="ml-auto inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <Percent className="w-3 h-3 mr-0.5" />
+              Giảm giá
+            </span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {activePromotions.map((promo) => (
+              <div key={promo.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">{promo.name}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {VEHICLE_TYPE_LABELS[promo.vehicle_type] ?? promo.vehicle_type} ·{' '}
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      {promo.start_hour === promo.end_hour
+                        ? 'Cả ngày'
+                        : `${fmtHour(promo.start_hour)} – ${fmtHour(promo.end_hour)}${promo.end_hour < promo.start_hour ? ' (qua đêm)' : ''}`}
+                    </span>
+                  </p>
+                </div>
+                <span className="shrink-0 inline-flex items-center rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1.5 text-sm font-extrabold">
+                  -{promo.discount_percent}%
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500">
+            Giảm trực tiếp trên tổng phí khi xe ra, áp theo giờ ra thực tế.
+          </div>
+        </div>
+      )}
 
       {/* Rate Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

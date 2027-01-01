@@ -1,7 +1,7 @@
--- ==============================================================================
+
 -- ĐỒ ÁN TỐT NGHIỆP: HỆ THỐNG QUẢN LÝ BÃI ĐỖ XE THÔNG MINH (SMART PARKING)
 -- TẬP TIN: seed_data.sql (Dữ liệu mẫu khởi tạo phục vụ phát triển & bảo vệ đồ án)
--- ==============================================================================
+
 
 -- 1. KHỞI TẠO VAI TRÒ HỆ THỐNG
 INSERT INTO roles (id, code, name, description) VALUES 

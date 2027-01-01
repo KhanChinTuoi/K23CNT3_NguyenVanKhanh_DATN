@@ -87,10 +87,12 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
   const startMs = new Date(startTime).getTime();
   const endMs = new Date(endTime).getTime();
   const durationHours = Math.max(1, Math.ceil((endMs - startMs) / (1000 * 60 * 60)));
+  // Biểu giá đúng loại xe của ô đỗ / xe đang chọn (không rơi về biểu giá loại khác)
+  const estimatedVehicleType = selectedSlot ? selectedSlot.vehicle_type : selectedVehicle?.type;
   const matchingRule = pricingRules.find(
-    (r) => r.vehicle_type === (selectedSlot ? selectedSlot.vehicle_type : selectedVehicle?.type || 'CAR_4_SEAT')
-  ) || pricingRules[0];
-  const estimatedCost = durationHours * (matchingRule ? matchingRule.rate : 20000);
+    (r) => r.vehicle_type === estimatedVehicleType && r.is_active !== false
+  );
+  const estimatedCost = matchingRule ? durationHours * matchingRule.rate : 0;
 
   const formatVND = (amount: number) => {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);

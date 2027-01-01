@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Save, CheckCircle2, RotateCcw, Download } from 'lucide-react';
+import { Save, CheckCircle2, RotateCcw, Download, Wallet, DollarSign } from 'lucide-react';
 import { SystemSettings } from '../../types';
 
 interface SettingsViewProps {
@@ -177,6 +177,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
+        {/* Section 3: Cổng thanh toán PayPal Sandbox */}
+        <div className="space-y-4 pt-4 border-t border-slate-100">
+          <h3 className="font-bold text-slate-900 text-sm border-b border-slate-100 pb-2 flex items-center gap-2">
+            <Wallet className="w-4 h-4 text-blue-600" />
+            3. Cổng Thanh Toán PayPal (Sandbox) & Quy Đổi Ngoại Tệ
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">PayPal Sandbox Client ID</label>
+              <input
+                type="text"
+                value={formData.paypal_client_id || ''}
+                onChange={(e) => setFormData({ ...formData, paypal_client_id: e.target.value.trim() })}
+                placeholder="VD: AaBbCc... (lấy tại developer.paypal.com)"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+              />
+              <p className="text-[10px] text-slate-400 mt-1">
+                Bỏ trống để tạm ẩn nút PayPal. Lấy Client ID tại Apps &amp; Credentials → Sandbox.
+              </p>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                <DollarSign className="w-3.5 h-3.5 text-slate-500" />
+                Tỷ giá quy đổi (1 USD = ? VND)
+              </label>
+              <input
+                type="number"
+                min="1000"
+                step="100"
+                required
+                value={formData.usd_exchange_rate}
+                onChange={(e) => setFormData({ ...formData, usd_exchange_rate: Number(e.target.value) })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+              />
+              <p className="text-[10px] text-slate-400 mt-1">
+                Dùng để quy đổi số tiền nạp VND sang USD khi thanh toán qua PayPal Sandbox.
+              </p>
+            </div>
+          </div>
+
+          {formData.paypal_client_id ? (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-[11px] font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              Đã cấu hình PayPal Sandbox — nút thanh toán sẽ hiển thị ở màn hình Ví của khách hàng.
+            </div>
+          ) : (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-[11px] font-semibold flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-amber-600 shrink-0" />
+              Chưa có Client ID — khách vẫn nạp tiền bằng chuyển khoản / tiền mặt, PayPal sẽ tạm ẩn.
+            </div>
+          )}
+        </div>
+
         <div className="flex justify-end pt-3 border-t border-slate-100">
           <button
             type="submit"
@@ -190,7 +245,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Backup and Maintenance Actions */}
       <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-        <h3 className="font-bold text-slate-900 text-sm">3. Sao Lưu & Phục Hồi Dữ Liệu Đồ Án (Demo Utilities)</h3>
+        <h3 className="font-bold text-slate-900 text-sm">4. Sao Lưu & Phục Hồi Dữ Liệu Đồ Án (Demo Utilities)</h3>
         <p className="text-xs text-slate-500">
           Hỗ trợ khôi phục dữ liệu gốc hoặc xuất file sao lưu để chạy thử nghiệm trên máy khác
         </p>

@@ -1,20 +1,37 @@
-import React, { useState } from 'react';
-import { Receipt, QrCode, CheckCircle2, Eye, X, ShieldCheck, Download } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Receipt, QrCode, CheckCircle2, Eye, X, ShieldCheck, Download, Wallet, AlertTriangle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Invoice } from '../../types';
+import { Invoice, PaymentMethod } from '../../types';
 
 interface CustomerInvoicesViewProps {
   invoices: Invoice[];
-  onPayInvoice: (invoiceId: string, method: 'MOCK_QR' | 'CASH' | 'MOCK_VNPAY') => void;
+  /** Số dư Ví Smart Parking hiện tại (VND) để chọn phương thức trả bằng ví */
+  walletBalance?: number;
+  onPayInvoice: (invoiceId: string, method: PaymentMethod) => void;
+  /** Hóa đơn cần tự động mở modal thanh toán (sau khi khách quét QR ra cổng) */
+  autoOpenInvoiceId?: string | null;
+  onAutoOpenHandled?: () => void;
 }
 
 export const CustomerInvoicesView: React.FC<CustomerInvoicesViewProps> = ({
   invoices,
+  walletBalance = 0,
   onPayInvoice,
+  autoOpenInvoiceId,
+  onAutoOpenHandled,
 }) => {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [payingInvoice, setPayingInvoice] = useState<Invoice | null>(null);
-  const [payMethod, setPayMethod] = useState<'MOCK_QR' | 'MOCK_VNPAY' | 'CASH'>('MOCK_QR');
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('MOCK_QR');
+
+  // Tự động mở modal thanh toán khi khách vừa quét QR ra cổng và được điều hướng tới đây
+  useEffect(() => {
+    if (!autoOpenInvoiceId) return;
+    const target = invoices.find((i) => i.id === autoOpenInvoiceId);
+    if (target && target.status === 'UNPAID') setPayingInvoice(target);
+    onAutoOpenHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenInvoiceId]);
 
   const formatVND = (amount: number) => {
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
@@ -199,7 +216,7 @@ ${inv.paid_at ? row('Thanh toán lúc', new Date(inv.paid_at).toLocaleString('vi
             </div>
 
             {/* Payment Method Selector */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => setPayMethod('MOCK_QR')}
@@ -233,34 +250,86 @@ ${inv.paid_at ? row('Thanh toán lúc', new Date(inv.paid_at).toLocaleString('vi
               >
                 Tiền mặt tại cổng
               </button>
+              <button
+                type="button"
+                onClick={() => setPayMethod('WALLET')}
+                className={`p-2.5 rounded-xl border text-center font-bold transition cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                  payMethod === 'WALLET'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Wallet className="w-4 h-4" />
+                <span>Ví Smart Parking</span>
+              </button>
             </div>
+
+            {/* Ví Smart Parking: hiển thị số dư và chặn nếu không đủ tiền */}
+            {payMethod === 'WALLET' && (
+              <div
+                className={`p-4 rounded-2xl border space-y-2 ${
+                  walletBalance >= payingInvoice.total_amount
+                    ? 'bg-emerald-50 border-emerald-200'
+                    : 'bg-amber-50 border-amber-300'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+                    <Wallet className="w-4 h-4" />
+                    Số dư ví hiện có
+                  </span>
+                  <strong className="font-mono text-slate-900 text-sm">{formatVND(walletBalance)}</strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-600">Cần thanh toán</span>
+                  <strong className="font-mono text-slate-900 text-sm">{formatVND(payingInvoice.total_amount)}</strong>
+                </div>
+                {walletBalance >= payingInvoice.total_amount ? (
+                  <p className="text-[11px] text-emerald-700 flex items-center gap-1.5 pt-1 border-t border-emerald-200">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    Đủ số dư — bấm xác nhận để trừ trực tiếp từ ví.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-amber-800 flex items-center gap-1.5 pt-1 border-t border-amber-200">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    Số dư không đủ. Vui lòng nạp thêm tiền vào ví trước khi thanh toán.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Payment QR Box */}
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-center space-y-2">
-              <div className="w-40 h-40 bg-white p-2.5 mx-auto rounded-xl border border-slate-300 flex items-center justify-center shadow-xs">
-                <QRCodeSVG
-                  value={`${payingInvoice.invoice_code}|${payingInvoice.total_amount}`}
-                  size={128}
-                  level="M"
-                  marginSize={1}
-                  title={`Mã QR thanh toán: ${payingInvoice.invoice_code}`}
-                />
-              </div>
+            {payMethod !== 'WALLET' && (
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-center space-y-2">
+                <div className="w-40 h-40 bg-white p-2.5 mx-auto rounded-xl border border-slate-300 flex items-center justify-center shadow-xs">
+                  <QRCodeSVG
+                    value={`${payingInvoice.invoice_code}|${payingInvoice.total_amount}`}
+                    size={128}
+                    level="M"
+                    marginSize={1}
+                    title={`Mã QR thanh toán: ${payingInvoice.invoice_code}`}
+                  />
+                </div>
 
-              <div className="text-xs font-bold text-slate-800">
-                Quét mã để thanh toán demo {formatVND(payingInvoice.total_amount)}
+                <div className="text-xs font-bold text-slate-800">
+                  Quét mã để thanh toán demo {formatVND(payingInvoice.total_amount)}
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  Hệ thống tự động kích hoạt giao dịch và mở barrier trong 5 giây
+                </p>
               </div>
-              <p className="text-[10px] text-slate-400">
-                Hệ thống tự động kích hoạt giao dịch và mở barrier trong 5 giây
-              </p>
-            </div>
+            )}
 
             <button
               onClick={handleConfirmPay}
-              className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center justify-center space-x-1.5 cursor-pointer"
+              disabled={payMethod === 'WALLET' && walletBalance < payingInvoice.total_amount}
+              className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center justify-center space-x-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Xác Nhận Đã Thanh Toán Demo ({formatVND(payingInvoice.total_amount)})</span>
+              <span>
+                {payMethod === 'WALLET' ? 'Thanh Toán Bằng Ví' : 'Xác Nhận Đã Thanh Toán Demo'} (
+                {formatVND(payingInvoice.total_amount)})
+              </span>
             </button>
           </div>
         </div>

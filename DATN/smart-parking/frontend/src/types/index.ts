@@ -14,6 +14,8 @@ export interface User {
   roles: Role[];
   created_at: string;
   last_login_at?: string;
+  // Số dư ví Smart Parking (VND) — nạp qua mock chuyển khoản / PayPal sandbox
+  balance?: number;
 }
 
 export interface AuthToken {
@@ -124,6 +126,8 @@ export interface ParkingSession {
   vehicle_type?: VehicleType;
   duration_minutes?: number;
   notes?: string;
+  // Phiên của khách vãng lai (không có tài khoản): vehicle_id là mã tổng hợp 'veh-guest'
+  is_guest?: boolean;
 }
 
 // Trạng thái sống của xe theo dòng đặt chỗ/phiên gửi:
@@ -144,6 +148,10 @@ export interface VehicleStateInfo {
 // - EXIT: QR ra cổng (quét tại barrier ra khi xe đang gửi)
 export type QRKind = 'ENTRY' | 'EXIT';
 
+// Phương thức thanh toán dùng chung cho hóa đơn & vé tháng.
+// WALLET = trả bằng số dư ví Smart Parking (nạp trước).
+export type PaymentMethod = 'CASH' | 'MOCK_QR' | 'MOCK_VNPAY' | 'WALLET';
+
 export interface Invoice {
   id: string;
   invoice_code: string;
@@ -159,7 +167,7 @@ export interface Invoice {
   paid_at?: string;
   plate_number?: string;
   session_code?: string;
-  payment_method?: 'CASH' | 'MOCK_QR' | 'MOCK_VNPAY';
+  payment_method?: PaymentMethod;
   transaction_ref?: string;
 }
 
@@ -178,6 +186,64 @@ export interface PricingRule {
   effective_to?: string;
   is_active: boolean;
 }
+
+// Khuyến mãi theo khung giờ: trong khoảng [start_hour, end_hour) giảm discount_percent%
+// cho một loại xe cụ thể. Nếu end_hour < start_hour → khung qua đêm (vd 22 → 6).
+export interface Promotion {
+  id: string;
+  name: string;
+  vehicle_type: VehicleType;
+  start_hour: number; // 0-23
+  end_hour: number; // 0-23
+  discount_percent: number; // 0-100
+  is_active: boolean;
+}
+
+// Bảng giá vé tháng theo loại xe (Admin cấu hình được)
+export interface MonthlyPassPlan {
+  id: string;
+  vehicle_type: VehicleType;
+  price_per_month: number;
+  is_active: boolean;
+}
+
+// Vé tháng: gói đỗ xe trả trước theo tháng, gắn với 1 xe cụ thể.
+// Khi xe còn vé hiệu lực (now trong [start_date, end_date]) thì phí ra cổng = 0.
+export interface MonthlyPass {
+  id: string;
+  pass_code: string;
+  user_id: string;
+  vehicle_id: string;
+  vehicle_type: VehicleType;
+  plate_number: string;
+  start_date: string; // ISO
+  end_date: string; // ISO
+  price: number;
+  status: 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
+  created_at: string;
+  payment_method?: PaymentMethod;
+  user_name?: string;
+  // 'CUSTOMER' khi khách tự đăng ký, 'ADMIN'/'STAFF' khi nhân viên bán vé tại quầy
+  sold_by?: 'CUSTOMER' | 'ADMIN' | 'STAFF';
+}
+
+// Phương thức nạp tiền vào ví Smart Parking.
+// MOCK_BANK = chuyển khoản ngân hàng mô phỏng; PAYPAL = PayPal Sandbox (USD quy đổi).
+export type WalletTopUpMethod = 'MOCK_BANK' | 'CASH' | 'PAYPAL';
+
+// Giao dịch ví: TOPUP (nạp tiền, amount > 0) hoặc PAYMENT (chi trả, amount < 0).
+export interface WalletTransaction {
+  id: string;
+  user_id: string;
+  type: 'TOPUP' | 'PAYMENT';
+  amount: number; // VND: dương khi nạp, âm khi chi
+  method: WalletTopUpMethod | 'WALLET';
+  ref: string; // mã giao dịch hiển thị cho người dùng
+  balance_after: number;
+  description: string;
+  created_at: string;
+}
+
 
 export interface AuditLog {
   id: number | string;
@@ -213,6 +279,10 @@ export interface SystemSettings {
   hotline: string;
   address: string;
   tax_code: string;
+  // PayPal Sandbox: Client ID do Admin cấu hình để bật cổng nạp tiền quốc tế.
+  paypal_client_id: string;
+  // Tỷ giá quy đổi VND → USD khi thanh toán PayPal (số VND cho 1 USD).
+  usd_exchange_rate: number;
 }
 
 // Thông báo cá nhân hiển thị ở chuông của CustomerNavbar (sinh động từ sự kiện thật)

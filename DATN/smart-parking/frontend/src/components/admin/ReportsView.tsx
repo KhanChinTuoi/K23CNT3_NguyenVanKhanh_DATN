@@ -1,15 +1,21 @@
-import React, { useState } from 'react';
-import { Download, ArrowUpRight } from 'lucide-react';
-import { Invoice, ParkingSession } from '../../types';
+import React, { useState, useMemo } from 'react';
+import { Download, ArrowUpRight, Users, Ticket } from 'lucide-react';
+import { Invoice, ParkingSession, User, Vehicle, MonthlyPass } from '../../types';
 
 interface ReportsViewProps {
   invoices: Invoice[];
   sessions: ParkingSession[];
+  users: User[];
+  vehicles: Vehicle[];
+  monthlyPasses: MonthlyPass[];
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
   invoices,
   sessions,
+  users,
+  vehicles,
+  monthlyPasses,
 }) => {
   const [timeRange, setTimeRange] = useState<'today' | '7days' | 'month'>('today');
 
@@ -112,6 +118,99 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     percentage:
       totalRevenueByType > 0 ? Math.round(((revenueByType[vt] || 0) / totalRevenueByType) * 1000) / 10 : 0,
   }));
+
+  // ─── Doanh thu theo tháng (12 tháng gần nhất) ───────────────────────────────
+  // Gồm 2 nguồn: phí gửi xe (hóa đơn đã thanh toán) + tiền bán vé tháng (không tính vé đã hủy)
+  const monthlyRevenue = useMemo(() => {
+    const months: { key: string; label: string; parking: number; pass: number; total: number }[] = [];
+    const base = new Date();
+    base.setDate(1);
+    base.setHours(0, 0, 0, 0);
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(base);
+      d.setMonth(d.getMonth() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      months.push({
+        key,
+        label: `T${d.getMonth() + 1}/${String(d.getFullYear()).slice(2)}`,
+        parking: 0,
+        pass: 0,
+        total: 0,
+      });
+    }
+    const byKey = new Map(months.map((m) => [m.key, m]));
+    const monthKey = (iso: string) => {
+      const d = new Date(iso);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    };
+    invoices
+      .filter((i) => i.status === 'PAID')
+      .forEach((i) => {
+        const m = byKey.get(monthKey(i.paid_at || i.issued_at));
+        if (m) m.parking += i.total_amount;
+      });
+    monthlyPasses
+      .filter((p) => p.status !== 'CANCELLED')
+      .forEach((p) => {
+        const m = byKey.get(monthKey(p.created_at));
+        if (m) m.pass += p.price;
+      });
+    months.forEach((m) => {
+      m.total = m.parking + m.pass;
+    });
+    return months;
+  }, [invoices, monthlyPasses]);
+  const maxMonthlyRevenue = Math.max(1, ...monthlyRevenue.map((m) => m.total));
+  const last12Revenue = monthlyRevenue.reduce((sum, m) => sum + m.total, 0);
+
+  // ─── Thống kê theo khách hàng ───────────────────────────────────────────────
+  // Với mỗi khách hàng: số xe, số phiên gửi, số vé tháng, doanh thu gửi xe + tiền vé tháng
+  const customerStats = useMemo(() => {
+    const vehicleById = new Map(vehicles.map((v) => [v.id, v]));
+    const sessionIdsByUser = new Map<string, Set<string>>();
+    const sessionCountByUser = new Map<string, number>();
+    sessions.forEach((s) => {
+      const ownerId = vehicleById.get(s.vehicle_id)?.user_id;
+      if (!ownerId) return;
+      sessionIdsByUser.set(ownerId, (sessionIdsByUser.get(ownerId) || new Set()).add(s.id));
+      sessionCountByUser.set(ownerId, (sessionCountByUser.get(ownerId) || 0) + 1);
+    });
+
+    const rows = users
+      .filter((u) => u.roles.some((r) => r.code === 'CUSTOMER'))
+      .map((u) => {
+        const vehicleCount = vehicles.filter((v) => v.user_id === u.id).length;
+        const sessionCount = sessionCountByUser.get(u.id) || 0;
+        const ownSessionIds = sessionIdsByUser.get(u.id) || new Set<string>();
+        const parkingRevenue = invoices
+          .filter((i) => i.status === 'PAID' && ownSessionIds.has(i.session_id))
+          .reduce((sum, i) => sum + i.total_amount, 0);
+        const userPasses = monthlyPasses.filter((p) => p.user_id === u.id && p.status !== 'CANCELLED');
+        const passRevenue = userPasses.reduce((sum, p) => sum + p.price, 0);
+        return {
+          userId: u.id,
+          name: u.full_name,
+          email: u.email,
+          vehicleCount,
+          sessionCount,
+          passCount: userPasses.length,
+          parkingRevenue,
+          passRevenue,
+          totalRevenue: parkingRevenue + passRevenue,
+        };
+      })
+      .sort((a, b) => b.totalRevenue - a.totalRevenue);
+    return rows;
+  }, [users, vehicles, sessions, invoices, monthlyPasses]);
+  const customerTotals = customerStats.reduce(
+    (acc, c) => ({
+      vehicles: acc.vehicles + c.vehicleCount,
+      sessions: acc.sessions + c.sessionCount,
+      passes: acc.passes + c.passCount,
+      revenue: acc.revenue + c.totalRevenue,
+    }),
+    { vehicles: 0, sessions: 0, passes: 0, revenue: 0 }
+  );
 
   return (
     <div className="space-y-6">
@@ -252,6 +351,137 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Doanh thu theo tháng — 12 tháng gần nhất */}
+      <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-slate-900 text-sm">Doanh Thu Theo Tháng (12 Tháng Gần Nhất)</h3>
+            <p className="text-xs text-slate-500">
+              Tổng doanh thu gửi xe + bán vé tháng, so sánh xu hướng tài chính theo tháng
+            </p>
+          </div>
+          <div className="flex items-center gap-4 text-[11px] font-semibold text-slate-600">
+            <span className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm bg-blue-600 inline-block" /> Gửi xe
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm bg-indigo-400 inline-block" /> Vé tháng
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-end gap-2 h-52 pt-4">
+          {monthlyRevenue.map((m) => (
+            <div key={m.key} className="flex-1 flex flex-col items-center justify-end h-full gap-1 group">
+              <span className="text-[10px] font-bold text-slate-700 font-mono opacity-0 group-hover:opacity-100 transition">
+                {formatVND(m.total)}
+              </span>
+              <div className="w-full flex flex-col justify-end h-full rounded-t-sm overflow-hidden">
+                <div
+                  className="w-full bg-blue-600"
+                  style={{ height: `${(m.parking / maxMonthlyRevenue) * 100}%` }}
+                />
+                <div
+                  className="w-full bg-indigo-400"
+                  style={{ height: `${(m.pass / maxMonthlyRevenue) * 100}%` }}
+                />
+              </div>
+              <span className="text-[10px] font-semibold text-slate-500">{m.label}</span>
+            </div>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-3">
+          Tổng doanh thu 12 tháng:{' '}
+          <span className="font-bold text-blue-800 font-mono">{formatVND(last12Revenue)}</span>
+        </p>
+      </div>
+
+      {/* Thống kê theo khách hàng */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="p-5 pb-4 flex items-center space-x-2 border-b border-slate-100">
+          <Users className="w-4 h-4 text-blue-600" />
+          <div>
+            <h3 className="font-bold text-slate-900 text-sm">Thống Kê Theo Khách Hàng</h3>
+            <p className="text-xs text-slate-500">
+              Doanh thu, số phiên gửi xe và mức độ sử dụng vé tháng của từng khách hàng
+            </p>
+          </div>
+        </div>
+
+        {customerStats.length === 0 ? (
+          <p className="text-xs text-slate-400 text-center py-8">Chưa có khách hàng nào trong hệ thống.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  <th className="text-left px-5 py-2.5">Khách hàng</th>
+                  <th className="text-center px-3 py-2.5">Số xe</th>
+                  <th className="text-center px-3 py-2.5">Số phiên</th>
+                  <th className="text-center px-3 py-2.5">Vé tháng</th>
+                  <th className="text-right px-3 py-2.5">DT gửi xe</th>
+                  <th className="text-right px-3 py-2.5">DT vé tháng</th>
+                  <th className="text-right px-5 py-2.5">Tổng chi tiêu</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {customerStats.map((c) => (
+                  <tr key={c.userId} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-3">
+                      <div className="flex items-center space-x-2.5">
+                        <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold flex-shrink-0">
+                          {c.name.trim().charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <span className="font-semibold text-slate-900 block truncate">{c.name}</span>
+                          <span className="text-[11px] text-slate-400 block truncate">{c.email}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="text-center px-3 py-3 font-mono text-slate-700">{c.vehicleCount}</td>
+                    <td className="text-center px-3 py-3 font-mono text-slate-700">{c.sessionCount}</td>
+                    <td className="text-center px-3 py-3">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          c.passCount > 0
+                            ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                            : 'bg-slate-100 text-slate-500 border border-slate-200'
+                        }`}
+                      >
+                        <Ticket className="w-3 h-3" />
+                        {c.passCount}
+                      </span>
+                    </td>
+                    <td className="text-right px-3 py-3 font-mono text-slate-700">
+                      {formatVND(c.parkingRevenue)}
+                    </td>
+                    <td className="text-right px-3 py-3 font-mono text-slate-700">
+                      {formatVND(c.passRevenue)}
+                    </td>
+                    <td className="text-right px-5 py-3 font-mono font-bold text-blue-800">
+                      {formatVND(c.totalRevenue)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-50 text-xs font-bold text-slate-900 border-t border-slate-200">
+                  <td className="px-5 py-3">Tổng {customerStats.length} khách hàng</td>
+                  <td className="text-center px-3 py-3 font-mono">{customerTotals.vehicles}</td>
+                  <td className="text-center px-3 py-3 font-mono">{customerTotals.sessions}</td>
+                  <td className="text-center px-3 py-3 font-mono">{customerTotals.passes}</td>
+                  <td className="px-3 py-3"></td>
+                  <td className="px-3 py-3"></td>
+                  <td className="text-right px-5 py-3 font-mono text-blue-800">
+                    {formatVND(customerTotals.revenue)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
